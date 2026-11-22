@@ -25,7 +25,11 @@ load_dotenv()
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
-client = wrappers.wrap_gemini(genai.Client(api_key=os.getenv("GOOGLE_API_KEY")))
+if os.getenv("FAKE_LLM") == "1":
+    from rag_chatbot.fake_llm import FakeClient
+    client = FakeClient()
+else:
+    client = wrappers.wrap_gemini(genai.Client(api_key=os.getenv("GOOGLE_API_KEY")))
 
 r = redis.Redis(decode_responses=True)
 

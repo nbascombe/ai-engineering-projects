@@ -1,0 +1,734 @@
+{
+  "summary": {
+    "label": "C_10workers",
+    "note": "workers=10 depth=50",
+    "endpoint": "jobs",
+    "n": 100,
+    "started": "2026-11-22T11:31:03",
+    "wall_clock_s": 720.3,
+    "accepted": 100,
+    "rejected_503": 0,
+    "errors": 0,
+    "tiers": {
+      "primary": 61,
+      "backup": 39
+    },
+    "latency_answered_s": {
+      "p50": 334.76,
+      "p95": 660.529,
+      "max": 720.198
+    },
+    "fake_api_attempts": {
+      "gemini-2.5-flash": 61,
+      "gemini-3.5-flash-lite": 39
+    },
+    "fake_api_429s": {},
+    "latency_useful_s": {
+      "p50": 334.76,
+      "p95": 660.529,
+      "max": 720.198
+    }
+  },
+  "requests": [
+    {
+      "i": 0,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 121.188,
+      "enqueue_s": 0.882
+    },
+    {
+      "i": 1,
+      "status": 202,
+      "tier": "backup",
+      "latency_s": 214.648,
+      "enqueue_s": 0.846
+    },
+    {
+      "i": 2,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 540.884,
+      "enqueue_s": 0.959
+    },
+    {
+      "i": 3,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 239.634,
+      "enqueue_s": 0.908
+    },
+    {
+      "i": 4,
+      "status": 202,
+      "tier": "backup",
+      "latency_s": 393.984,
+      "enqueue_s": 0.892
+    },
+    {
+      "i": 5,
+      "status": 202,
+      "tier": "backup",
+      "latency_s": 607.659,
+      "enqueue_s": 0.974
+    },
+    {
+      "i": 6,
+      "status": 202,
+      "tier": "backup",
+      "latency_s": 115.037,
+      "enqueue_s": 0.697
+    },
+    {
+      "i": 7,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 60.231,
+      "enqueue_s": 0.693
+    },
+    {
+      "i": 8,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 420.748,
+      "enqueue_s": 0.874
+    },
+    {
+      "i": 9,
+      "status": 202,
+      "tier": "backup",
+      "latency_s": 394.021,
+      "enqueue_s": 0.936
+    },
+    {
+      "i": 10,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 180.916,
+      "enqueue_s": 0.895
+    },
+    {
+      "i": 11,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 484.601,
+      "enqueue_s": 0.977
+    },
+    {
+      "i": 12,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 21.47,
+      "enqueue_s": 0.384
+    },
+    {
+      "i": 13,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 540.572,
+      "enqueue_s": 1.002
+    },
+    {
+      "i": 14,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 240.587,
+      "enqueue_s": 0.937
+    },
+    {
+      "i": 15,
+      "status": 202,
+      "tier": "backup",
+      "latency_s": 514.913,
+      "enqueue_s": 0.979
+    },
+    {
+      "i": 16,
+      "status": 202,
+      "tier": "backup",
+      "latency_s": 154.297,
+      "enqueue_s": 0.866
+    },
+    {
+      "i": 17,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 59.96,
+      "enqueue_s": 0.691
+    },
+    {
+      "i": 18,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 180.634,
+      "enqueue_s": 0.873
+    },
+    {
+      "i": 19,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 540.414,
+      "enqueue_s": 0.965
+    },
+    {
+      "i": 20,
+      "status": 202,
+      "tier": "backup",
+      "latency_s": 274.29,
+      "enqueue_s": 0.918
+    },
+    {
+      "i": 21,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 540.398,
+      "enqueue_s": 0.944
+    },
+    {
+      "i": 22,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 60.153,
+      "enqueue_s": 0.644
+    },
+    {
+      "i": 23,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 21.481,
+      "enqueue_s": 0.454
+    },
+    {
+      "i": 24,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 660.355,
+      "enqueue_s": 0.892
+    },
+    {
+      "i": 25,
+      "status": 202,
+      "tier": "backup",
+      "latency_s": 335.154,
+      "enqueue_s": 0.907
+    },
+    {
+      "i": 26,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 360.617,
+      "enqueue_s": 0.939
+    },
+    {
+      "i": 27,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 241.041,
+      "enqueue_s": 0.917
+    },
+    {
+      "i": 28,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 484.93,
+      "enqueue_s": 0.966
+    },
+    {
+      "i": 29,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 20.288,
+      "enqueue_s": 0.106
+    },
+    {
+      "i": 30,
+      "status": 202,
+      "tier": "backup",
+      "latency_s": 694.969,
+      "enqueue_s": 0.995
+    },
+    {
+      "i": 31,
+      "status": 202,
+      "tier": "backup",
+      "latency_s": 334.275,
+      "enqueue_s": 0.933
+    },
+    {
+      "i": 32,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 424.833,
+      "enqueue_s": 0.912
+    },
+    {
+      "i": 33,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 660.521,
+      "enqueue_s": 0.991
+    },
+    {
+      "i": 34,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 420.775,
+      "enqueue_s": 0.95
+    },
+    {
+      "i": 35,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 420.266,
+      "enqueue_s": 0.964
+    },
+    {
+      "i": 36,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 21.417,
+      "enqueue_s": 0.418
+    },
+    {
+      "i": 37,
+      "status": 202,
+      "tier": "backup",
+      "latency_s": 453.74,
+      "enqueue_s": 0.96
+    },
+    {
+      "i": 38,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 601.224,
+      "enqueue_s": 0.888
+    },
+    {
+      "i": 39,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 299.957,
+      "enqueue_s": 0.891
+    },
+    {
+      "i": 40,
+      "status": 202,
+      "tier": "backup",
+      "latency_s": 514.452,
+      "enqueue_s": 0.912
+    },
+    {
+      "i": 41,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 120.008,
+      "enqueue_s": 0.835
+    },
+    {
+      "i": 42,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 21.299,
+      "enqueue_s": 0.103
+    },
+    {
+      "i": 43,
+      "status": 202,
+      "tier": "backup",
+      "latency_s": 214.482,
+      "enqueue_s": 0.858
+    },
+    {
+      "i": 44,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 660.396,
+      "enqueue_s": 0.931
+    },
+    {
+      "i": 45,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 480.148,
+      "enqueue_s": 0.902
+    },
+    {
+      "i": 46,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 120.943,
+      "enqueue_s": 0.856
+    },
+    {
+      "i": 47,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 60.242,
+      "enqueue_s": 0.633
+    },
+    {
+      "i": 48,
+      "status": 202,
+      "tier": "backup",
+      "latency_s": 274.016,
+      "enqueue_s": 0.895
+    },
+    {
+      "i": 49,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 600.867,
+      "enqueue_s": 0.939
+    },
+    {
+      "i": 50,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 360.283,
+      "enqueue_s": 0.94
+    },
+    {
+      "i": 51,
+      "status": 202,
+      "tier": "backup",
+      "latency_s": 578.986,
+      "enqueue_s": 0.949
+    },
+    {
+      "i": 52,
+      "status": 202,
+      "tier": "backup",
+      "latency_s": 695.16,
+      "enqueue_s": 0.907
+    },
+    {
+      "i": 53,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 300.088,
+      "enqueue_s": 0.911
+    },
+    {
+      "i": 54,
+      "status": 202,
+      "tier": "backup",
+      "latency_s": 114.904,
+      "enqueue_s": 0.777
+    },
+    {
+      "i": 55,
+      "status": 202,
+      "tier": "backup",
+      "latency_s": 607.303,
+      "enqueue_s": 0.988
+    },
+    {
+      "i": 56,
+      "status": 202,
+      "tier": "backup",
+      "latency_s": 518.339,
+      "enqueue_s": 0.939
+    },
+    {
+      "i": 57,
+      "status": 202,
+      "tier": "backup",
+      "latency_s": 274.262,
+      "enqueue_s": 0.873
+    },
+    {
+      "i": 58,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 485.217,
+      "enqueue_s": 0.909
+    },
+    {
+      "i": 59,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 364.638,
+      "enqueue_s": 0.885
+    },
+    {
+      "i": 60,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 660.529,
+      "enqueue_s": 0.97
+    },
+    {
+      "i": 61,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 120.332,
+      "enqueue_s": 0.824
+    },
+    {
+      "i": 62,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 180.858,
+      "enqueue_s": 0.852
+    },
+    {
+      "i": 63,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 484.696,
+      "enqueue_s": 0.945
+    },
+    {
+      "i": 64,
+      "status": 202,
+      "tier": "backup",
+      "latency_s": 114.882,
+      "enqueue_s": 0.7
+    },
+    {
+      "i": 65,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 364.537,
+      "enqueue_s": 0.915
+    },
+    {
+      "i": 66,
+      "status": 202,
+      "tier": "backup",
+      "latency_s": 214.558,
+      "enqueue_s": 0.828
+    },
+    {
+      "i": 67,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 544.531,
+      "enqueue_s": 0.893
+    },
+    {
+      "i": 68,
+      "status": 202,
+      "tier": "backup",
+      "latency_s": 393.755,
+      "enqueue_s": 0.94
+    },
+    {
+      "i": 69,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 661.14,
+      "enqueue_s": 0.919
+    },
+    {
+      "i": 70,
+      "status": 202,
+      "tier": "backup",
+      "latency_s": 695.293,
+      "enqueue_s": 0.99
+    },
+    {
+      "i": 71,
+      "status": 202,
+      "tier": "backup",
+      "latency_s": 154.525,
+      "enqueue_s": 0.846
+    },
+    {
+      "i": 72,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 120.952,
+      "enqueue_s": 0.843
+    },
+    {
+      "i": 73,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 299.726,
+      "enqueue_s": 0.869
+    },
+    {
+      "i": 74,
+      "status": 202,
+      "tier": "backup",
+      "latency_s": 634.761,
+      "enqueue_s": 0.958
+    },
+    {
+      "i": 75,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 600.922,
+      "enqueue_s": 0.995
+    },
+    {
+      "i": 76,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 60.034,
+      "enqueue_s": 0.608
+    },
+    {
+      "i": 77,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 420.402,
+      "enqueue_s": 0.928
+    },
+    {
+      "i": 78,
+      "status": 202,
+      "tier": "backup",
+      "latency_s": 307.699,
+      "enqueue_s": 0.904
+    },
+    {
+      "i": 79,
+      "status": 202,
+      "tier": "backup",
+      "latency_s": 607.752,
+      "enqueue_s": 0.951
+    },
+    {
+      "i": 80,
+      "status": 202,
+      "tier": "backup",
+      "latency_s": 273.896,
+      "enqueue_s": 0.921
+    },
+    {
+      "i": 81,
+      "status": 202,
+      "tier": "backup",
+      "latency_s": 334.22,
+      "enqueue_s": 0.866
+    },
+    {
+      "i": 82,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 601.322,
+      "enqueue_s": 0.986
+    },
+    {
+      "i": 83,
+      "status": 202,
+      "tier": "backup",
+      "latency_s": 514.014,
+      "enqueue_s": 0.927
+    },
+    {
+      "i": 84,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 240.553,
+      "enqueue_s": 0.902
+    },
+    {
+      "i": 85,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 365.027,
+      "enqueue_s": 0.969
+    },
+    {
+      "i": 86,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 300.569,
+      "enqueue_s": 0.904
+    },
+    {
+      "i": 87,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 240.722,
+      "enqueue_s": 0.876
+    },
+    {
+      "i": 88,
+      "status": 202,
+      "tier": "backup",
+      "latency_s": 214.585,
+      "enqueue_s": 0.823
+    },
+    {
+      "i": 89,
+      "status": 202,
+      "tier": "backup",
+      "latency_s": 114.973,
+      "enqueue_s": 0.648
+    },
+    {
+      "i": 90,
+      "status": 202,
+      "tier": "backup",
+      "latency_s": 394.465,
+      "enqueue_s": 0.958
+    },
+    {
+      "i": 91,
+      "status": 202,
+      "tier": "backup",
+      "latency_s": 154.407,
+      "enqueue_s": 0.841
+    },
+    {
+      "i": 92,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 181.051,
+      "enqueue_s": 0.865
+    },
+    {
+      "i": 93,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 300.495,
+      "enqueue_s": 0.873
+    },
+    {
+      "i": 94,
+      "status": 202,
+      "tier": "backup",
+      "latency_s": 634.895,
+      "enqueue_s": 0.926
+    },
+    {
+      "i": 95,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 720.198,
+      "enqueue_s": 0.926
+    },
+    {
+      "i": 96,
+      "status": 202,
+      "tier": "backup",
+      "latency_s": 113.913,
+      "enqueue_s": 0.642
+    },
+    {
+      "i": 97,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 601.44,
+      "enqueue_s": 0.941
+    },
+    {
+      "i": 98,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 180.631,
+      "enqueue_s": 0.87
+    },
+    {
+      "i": 99,
+      "status": 202,
+      "tier": "backup",
+      "latency_s": 334.76,
+      "enqueue_s": 0.869
+    }
+  ]
+}

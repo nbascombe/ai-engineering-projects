@@ -303,6 +303,23 @@ The failure modes differ too. RAG fails silently when the right chunk isn't retr
 
 ---
 
+### 15. Load Simulation (`fake_llm.py`, `load_test.py`, `reset_sim.py`)
+**Problem:** I didn't know what breaks when 100 users hit the chatbot at once, or what the queue and worker pool actually change. Real Gemini's free tier (about 20 calls a day) can't take that load, and a test in which nothing fails proves nothing.
+**Approach:** A fake Gemini client that replaces only the SDK calls, so the limiter, fallback chain, guardrail and queue stay in the path. It enforces the same 5 requests per minute per model, takes about 3s per call and counts every 429. A load generator fires 100 unique questions at once and classifies each result by the tier that served it, not by HTTP status. Ran `/output` with no queue, `/jobs` with one worker and `/jobs` with ten workers, with predictions written first.
+**Outcome:** With no queue, 90 of 100 users got the degraded message while the HTTP error rate was 0%. With one worker, 73 requests were accepted and every one got a primary-model answer with no 429s, at the limiter's rate of about 5.4 jobs per minute and a median wait of 6.4 minutes. With ten workers, all 100 were answered but 39 fell to the backup model after waiting out a 90s limiter timeout, for 8.3 jobs per minute in total, and the extra workers bought nothing on the primary. The queue's depth cap of 50 turned out to be soft under a burst (54, 59, 73 and 100 accepted across four runs). My prediction for ten workers was wrong: I had treated the primary's limiter as the whole system, but the backup model has its own.
+
+**Concepts covered:**
+- Concurrency versus rate: workers cap calls in flight, a limiter caps calls started
+- Sizing from the rate limit: workers = rate x latency (1 worker at 5 per minute and 3s), depth = rate x tolerable wait
+- Backpressure, and how a check-then-enqueue cap can be soft under concurrency
+- Load testing against a deterministic fake that enforces the real limit
+- Measuring by outcome tier when the HTTP status hides failure
+- Writing predictions first and reporting the wrong ones
+
+Details in `rag_chatbot/README.md`, section 11.
+
+---
+
 ## Technical Progression
 - `basic_chatbot.py` - stateless, single call, no memory
 - `tennis_analyst_bot.py` - stateful, conversational, structured JSON outputs, validated responses
@@ -316,6 +333,7 @@ The failure modes differ too. RAG fails silently when the right chunk isn't retr
 - `rag_chatbot/fallback.py` - tiered generation for `/output`: primary model, backup model, stale cache, degraded message. Falls back only on 429/5xx/timeouts, only before the first token, and only caches primary-tier answers. Each scenario was forced and checked via the `tier` field in the call log, and real failures (a 503, a timeout, per-minute and daily 429s) were served by the backup. Backup model scored 15/15 on the held-out set.
 - `rag_chatbot/rag_common.py` `validate_output` - guardrail for `/output` and `/ws`: flags empty responses, the backup model's greeting opener and any system-instruction sentence in a response. `/output` skips both cache writes on a failure; `/ws` resets the chat. Baseline 4/7 adversarial prompts leaked; offline check 16 flagged and 106 passed over 122 cases, 10 misses when the fragment check is disabled.
 - `rag_chatbot/worker_tasks.py` + `/jobs` endpoints - queued, non-streaming LLM calls via RQ: enqueue in ~0.03s, shared Redis rate limiter, backpressure (503), retries at 15s/45s, cache bypass for repeat questions. With the limiter at 2/min, three queued jobs finished at 11.7s, 13.7s and 37.0s. Run with `rq.SimpleWorker` on macOS.
+- `fake_llm.py` + `load_test.py` - load simulation: 100 simultaneous users against a fake Gemini that enforces 5 per minute per model. No queue: 90 degraded answers, 0% HTTP errors. One worker: 73 accepted, all primary, about 5.4 jobs per minute, median wait 6.4 min. Ten workers: all 100 answered, 39 on the backup after a 90s limiter timeout, 8.3 jobs per minute. The depth cap of 50 was soft under a burst (54 to 100 accepted).
 
 ---
 
@@ -394,6 +412,17 @@ WebSocket test client (with the API running):
 ```
 http://localhost:8000/static/websocket_client.html
 ```
+
+Load simulation (uses the fake LLM, so no API quota; Redis must be running):
+```
+ulimit -n 4096    # macOS: the default of 256 is too low for 100 simultaneous connections
+FAKE_LLM=1 LANGSMITH_TRACING=false uvicorn rag_chatbot.rag_api:app
+FAKE_LLM=1 LANGSMITH_TRACING=false rq worker llm --with-scheduler --worker-class rq.SimpleWorker
+python reset_sim.py
+python load_test.py --endpoint jobs --label B_1worker --note "workers=1 depth=50"
+```
+Full steps, including the no-queue and 10-worker runs: `rag_chatbot/README.md`, section 11.
+
 
 ---
 

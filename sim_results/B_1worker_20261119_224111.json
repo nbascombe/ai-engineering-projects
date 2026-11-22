@@ -1,0 +1,733 @@
+{
+  "summary": {
+    "label": "B_1worker",
+    "note": "workers=1 depth=50",
+    "endpoint": "jobs",
+    "n": 100,
+    "started": "2026-11-19T22:27:41",
+    "wall_clock_s": 809.3,
+    "accepted": 73,
+    "rejected_503": 27,
+    "errors": 0,
+    "tiers": {
+      "primary": 73,
+      "rejected": 27
+    },
+    "latency_answered_s": {
+      "p50": 386.612,
+      "p95": 766.002,
+      "max": 809.235
+    },
+    "fake_api_attempts": {
+      "gemini-2.5-flash": 73
+    },
+    "fake_api_429s": {},
+    "latency_useful_s": {
+      "p50": 386.612,
+      "p95": 766.002,
+      "max": 809.235
+    }
+  },
+  "requests": [
+    {
+      "i": 0,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 201.423,
+      "enqueue_s": 0.326
+    },
+    {
+      "i": 1,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 142.356,
+      "enqueue_s": 0.348
+    },
+    {
+      "i": 2,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 386.612,
+      "enqueue_s": 0.393
+    },
+    {
+      "i": 3,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 506.137,
+      "enqueue_s": 0.401
+    },
+    {
+      "i": 4,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 321.952,
+      "enqueue_s": 0.342
+    },
+    {
+      "i": 5,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 383.056,
+      "enqueue_s": 0.381
+    },
+    {
+      "i": 6,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 392.693,
+      "enqueue_s": 0.388
+    },
+    {
+      "i": 7,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 514.229,
+      "enqueue_s": 0.431
+    },
+    {
+      "i": 8,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 15.377,
+      "enqueue_s": 0.247
+    },
+    {
+      "i": 9,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 84.853,
+      "enqueue_s": 0.35
+    },
+    {
+      "i": 10,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.394,
+      "enqueue_s": 0.394
+    },
+    {
+      "i": 11,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 632.267,
+      "enqueue_s": 0.445
+    },
+    {
+      "i": 12,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 693.359,
+      "enqueue_s": 0.435
+    },
+    {
+      "i": 13,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 11.276,
+      "enqueue_s": 0.163
+    },
+    {
+      "i": 14,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 703.686,
+      "enqueue_s": 0.434
+    },
+    {
+      "i": 15,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 8.204,
+      "enqueue_s": 0.131
+    },
+    {
+      "i": 16,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 332.268,
+      "enqueue_s": 0.394
+    },
+    {
+      "i": 17,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 396.58,
+      "enqueue_s": 0.406
+    },
+    {
+      "i": 18,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.36,
+      "enqueue_s": 0.36
+    },
+    {
+      "i": 19,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.428,
+      "enqueue_s": 0.428
+    },
+    {
+      "i": 20,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 262.314,
+      "enqueue_s": 0.367
+    },
+    {
+      "i": 21,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 745.412,
+      "enqueue_s": 0.439
+    },
+    {
+      "i": 22,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 149.851,
+      "enqueue_s": 0.355
+    },
+    {
+      "i": 23,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 273.603,
+      "enqueue_s": 0.376
+    },
+    {
+      "i": 24,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 445.87,
+      "enqueue_s": 0.405
+    },
+    {
+      "i": 25,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 34.834,
+      "enqueue_s": 0.327
+    },
+    {
+      "i": 26,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 146.418,
+      "enqueue_s": 0.355
+    },
+    {
+      "i": 27,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.457,
+      "enqueue_s": 0.457
+    },
+    {
+      "i": 28,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 152.841,
+      "enqueue_s": 0.315
+    },
+    {
+      "i": 29,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.377,
+      "enqueue_s": 0.377
+    },
+    {
+      "i": 30,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.421,
+      "enqueue_s": 0.421
+    },
+    {
+      "i": 31,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.416,
+      "enqueue_s": 0.416
+    },
+    {
+      "i": 32,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 628.667,
+      "enqueue_s": 0.421
+    },
+    {
+      "i": 33,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 582.699,
+      "enqueue_s": 0.42
+    },
+    {
+      "i": 34,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 571.281,
+      "enqueue_s": 0.377
+    },
+    {
+      "i": 35,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 31.841,
+      "enqueue_s": 0.321
+    },
+    {
+      "i": 36,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 621.651,
+      "enqueue_s": 0.4
+    },
+    {
+      "i": 37,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 753.679,
+      "enqueue_s": 0.406
+    },
+    {
+      "i": 38,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.406,
+      "enqueue_s": 0.406
+    },
+    {
+      "i": 39,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 82.439,
+      "enqueue_s": 0.353
+    },
+    {
+      "i": 40,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.429,
+      "enqueue_s": 0.429
+    },
+    {
+      "i": 41,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 802.336,
+      "enqueue_s": 0.422
+    },
+    {
+      "i": 42,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.428,
+      "enqueue_s": 0.428
+    },
+    {
+      "i": 43,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 88.675,
+      "enqueue_s": 0.326
+    },
+    {
+      "i": 44,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.441,
+      "enqueue_s": 0.441
+    },
+    {
+      "i": 45,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 276.408,
+      "enqueue_s": 0.301
+    },
+    {
+      "i": 46,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 809.235,
+      "enqueue_s": 0.437
+    },
+    {
+      "i": 47,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 269.088,
+      "enqueue_s": 0.345
+    },
+    {
+      "i": 48,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.375,
+      "enqueue_s": 0.375
+    },
+    {
+      "i": 49,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.439,
+      "enqueue_s": 0.439
+    },
+    {
+      "i": 50,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 329.372,
+      "enqueue_s": 0.375
+    },
+    {
+      "i": 51,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 806.082,
+      "enqueue_s": 0.44
+    },
+    {
+      "i": 52,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 682.386,
+      "enqueue_s": 0.409
+    },
+    {
+      "i": 53,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.41,
+      "enqueue_s": 0.41
+    },
+    {
+      "i": 54,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 38.944,
+      "enqueue_s": 0.319
+    },
+    {
+      "i": 55,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 441.534,
+      "enqueue_s": 0.37
+    },
+    {
+      "i": 56,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 635.05,
+      "enqueue_s": 0.43
+    },
+    {
+      "i": 57,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 95.711,
+      "enqueue_s": 0.331
+    },
+    {
+      "i": 58,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.438,
+      "enqueue_s": 0.438
+    },
+    {
+      "i": 59,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 99.018,
+      "enqueue_s": 0.335
+    },
+    {
+      "i": 60,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 451.919,
+      "enqueue_s": 0.355
+    },
+    {
+      "i": 61,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 156.883,
+      "enqueue_s": 0.304
+    },
+    {
+      "i": 62,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 685.897,
+      "enqueue_s": 0.411
+    },
+    {
+      "i": 63,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 20.483,
+      "enqueue_s": 0.246
+    },
+    {
+      "i": 64,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.402,
+      "enqueue_s": 0.402
+    },
+    {
+      "i": 65,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 502.444,
+      "enqueue_s": 0.33
+    },
+    {
+      "i": 66,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 448.95,
+      "enqueue_s": 0.356
+    },
+    {
+      "i": 67,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 218.984,
+      "enqueue_s": 0.297
+    },
+    {
+      "i": 68,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 567.928,
+      "enqueue_s": 0.413
+    },
+    {
+      "i": 69,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 265.992,
+      "enqueue_s": 0.328
+    },
+    {
+      "i": 70,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.383,
+      "enqueue_s": 0.383
+    },
+    {
+      "i": 71,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.435,
+      "enqueue_s": 0.435
+    },
+    {
+      "i": 72,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 17.458,
+      "enqueue_s": 0.233
+    },
+    {
+      "i": 73,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.409,
+      "enqueue_s": 0.409
+    },
+    {
+      "i": 74,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 459.026,
+      "enqueue_s": 0.392
+    },
+    {
+      "i": 75,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 204.5,
+      "enqueue_s": 0.359
+    },
+    {
+      "i": 76,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.369,
+      "enqueue_s": 0.369
+    },
+    {
+      "i": 77,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 326.385,
+      "enqueue_s": 0.31
+    },
+    {
+      "i": 78,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 215.649,
+      "enqueue_s": 0.293
+    },
+    {
+      "i": 79,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 625.121,
+      "enqueue_s": 0.384
+    },
+    {
+      "i": 80,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 212.624,
+      "enqueue_s": 0.363
+    },
+    {
+      "i": 81,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 741.431,
+      "enqueue_s": 0.33
+    },
+    {
+      "i": 82,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 766.002,
+      "enqueue_s": 0.398
+    },
+    {
+      "i": 83,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 41.965,
+      "enqueue_s": 0.317
+    },
+    {
+      "i": 84,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.433,
+      "enqueue_s": 0.433
+    },
+    {
+      "i": 85,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 575.179,
+      "enqueue_s": 0.432
+    },
+    {
+      "i": 86,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 578.27,
+      "enqueue_s": 0.403
+    },
+    {
+      "i": 87,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.359,
+      "enqueue_s": 0.359
+    },
+    {
+      "i": 88,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.357,
+      "enqueue_s": 0.357
+    },
+    {
+      "i": 89,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 707.468,
+      "enqueue_s": 0.437
+    },
+    {
+      "i": 90,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.37,
+      "enqueue_s": 0.37
+    },
+    {
+      "i": 91,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 521.373,
+      "enqueue_s": 0.38
+    },
+    {
+      "i": 92,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 24.492,
+      "enqueue_s": 0.238
+    },
+    {
+      "i": 93,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.405,
+      "enqueue_s": 0.405
+    },
+    {
+      "i": 94,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.437,
+      "enqueue_s": 0.437
+    },
+    {
+      "i": 95,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 762.474,
+      "enqueue_s": 0.436
+    },
+    {
+      "i": 96,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 389.793,
+      "enqueue_s": 0.387
+    },
+    {
+      "i": 97,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.374,
+      "enqueue_s": 0.374
+    },
+    {
+      "i": 98,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 517.383,
+      "enqueue_s": 0.365
+    },
+    {
+      "i": 99,
+      "status": 202,
+      "tier": "primary",
+      "latency_s": 335.51,
+      "enqueue_s": 0.351
+    }
+  ]
+}

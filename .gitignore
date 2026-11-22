@@ -11,3 +11,4 @@ rag_chatbot/logs/*
 !rag_chatbot/logs/sample_llm_calls.jsonl
 HTTPErrors.md
 scratch/
+sim_logs*/
