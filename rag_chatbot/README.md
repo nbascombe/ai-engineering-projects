@@ -667,7 +667,7 @@ The job in the burst test that finished at 37.0s sat in `started` for about 23s,
 - **Retry helps transient errors only.** It does nothing against a daily-quota 429 (retry time about 20 hours), and each retry redoes retrieval, which makes another embedding call (3 embedding calls in the retry test).
 - **`SimpleWorker` has no crash isolation or hard timeouts.** A job that crashes hard takes the worker down with it. It's a local development choice for macOS, not a production one.
 - **A hard-killed worker leaves a job in limbo** until RQ's cleanup moves it to `failed`. It was not re-run (observed in my RQ learning experiments, see `docs/rq-learning-notes.md`).
-- **Single worker, one run per test, one machine.** Nothing here shows behavior under concurrent load or multiple workers.
+- **Single worker, one run per test, one machine.** The tests in this section use one worker. Multiple workers and a 100-user burst were tested later against a fake Gemini (section 11), not the real API.
 - **`/ws` is not queued** and `/jobs` has no auth or per-client rate limit.
 - A stale answer or a guardrail rejection still returns job status `finished`, so clients must read `tier` (`"stale"`) and the answer text; status alone doesn't say the answer was degraded.
 - The backup model's answer to "net height at the centre" said the context doesn't mention it, though the rules state a net height. I did not check whether this was a retrieval miss or a model miss, and it isn't a queue problem.
@@ -680,7 +680,7 @@ The job in the burst test that finished at 37.0s sat in `started` for about 23s,
 - A sliding-window or token-bucket limiter, and a limiter that treats a daily-quota 429 differently (skip the retries and fail fast).
 - Retry only the generation step, or cache the retrieved context, so retries don't re-embed.
 - Notify the client (webhook or SSE) instead of polling, or have the worker publish tokens to a Redis stream so a queued job can still stream.
-- Worker pools and queue-depth sizing, including not tying up a worker while it waits for a limiter slot, and running the default forking worker on Linux/Docker.
+- ~~Worker pools and queue-depth sizing~~ - done in section 11. Still open: not tying up a worker while it waits for a limiter slot, and running the default forking worker on Linux/Docker.
 - Warm the Chroma collection and imports at worker start (about 5s first-job overhead)
 
 ### Concepts covered

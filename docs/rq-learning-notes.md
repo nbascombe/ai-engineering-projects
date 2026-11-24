@@ -12,4 +12,4 @@ The experiments behind the `/jobs` design (README section 10). They were run in 
 | Shutdown | A warm shutdown lets the current job finish; a hard kill leaves the job in limbo until RQ's cleanup marks it `failed` | README section 10, limitations |
 | macOS | The default forking worker crashed on every job; `rq.SimpleWorker` fixed it | worker command in the README |
 
-Not yet measured: behaviour with several workers under real load (see "What I'd improve" in README section 10).
+Measured later: several workers (and a 100-user burst) against a fake Gemini that enforces the real 5 RPM limit. See `rag_chatbot/README.md` section 11 (runs B, C and D). The extra workers bought nothing on the primary and pushed 39% of jobs to the backup model. Still not measured: several workers against the real API.
