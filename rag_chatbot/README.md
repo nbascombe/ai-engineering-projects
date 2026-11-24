@@ -650,7 +650,7 @@ The job in the burst test that finished at 37.0s sat in `started` for about 23s,
 
 **A new path, not a rewrite of `/output`.** Streaming and queueing conflict: the client's HTTP connection lives in the API process, but the tokens are produced in the worker process. Rather than add pub/sub plumbing, `/output` keeps streaming and `/jobs` is the non-streaming, rate-limited path.
 **Workers cap concurrency, not rate, so the limit is explicit.** `wait_for_slot()` uses a Redis counter per model per 60s window (`ratelimit:<model>:<window>`), shared across all workers. It waits up to 90s, longer than one window, so a job waits for the next window instead of degrading to the backup model straight away. If no slot appears in time it raises a fallback-worthy `TimeoutError`.
-**Backpressure at the API.** If the queue holds `MAX_QUEUE_DEPTH` (50) jobs, `POST /jobs` returns `503` with `Retry-After`, instead of accepting work that will never finish in a reasonable time.
+**Backpressure at the API.** If the queue holds `MAX_QUEUE_DEPTH` (default 50, set by env var) jobs, `POST /jobs` returns `503` with `Retry-After`, instead of accepting work that will never finish in a reasonable time. The depth check and the enqueue run inside one asyncio.Lock, because without it concurrent requests all read the same depth before any enqueue landed (section 11). The cap counts waiting jobs only, so a worker that has already taken a job makes it admit cap + 1.
 **Cache check twice.** Once in the API (a hit never touches the queue) and again in the worker, because an identical job queued earlier may have finished while this one waited.
 **Same reliability rules as `/output`.** Only primary-tier answers are cached, backup answers carry a notice and are never cached, and a stale copy is used only when every tier fails. `FORCE_FAIL` works in the worker for testing.
 **Validate before the client sees it.** Because the answer isn't streamed, `validate_output()` runs on the complete answer before it is returned, and a failing answer is replaced with a safe message. This closes the "first leak still reaches the client" limitation from section 9, for this path only. Confirmed in the results table: the `attack_jobs.py` prompt was flagged by the worker and the client received only the safe message.
@@ -672,7 +672,7 @@ The job in the burst test that finished at 37.0s sat in `started` for about 23s,
 - A stale answer or a guardrail rejection still returns job status `finished`, so clients must read `tier` (`"stale"`) and the answer text; status alone doesn't say the answer was degraded.
 - The backup model's answer to "net height at the centre" said the context doesn't mention it, though the rules state a net height. I did not check whether this was a retrieval miss or a model miss, and it isn't a queue problem.
 - The `/output` regression check used a one-sentence answer, so it doesn't visibly show streaming.
-- **The `503` backpressure was verified with sequential requests.** Under a burst of 100 simultaneous requests it let in more than `MAX_QUEUE_DEPTH` (section 11).
+- **The `503` cap is exact within one server process only.** The lock is an asyncio.Lock, so with several uvicorn processes each would enforce its own check. Multiple processes would need an atomic Redis check (for example a Lua script that checks LLEN and enqueues in one step).
 
 ### What I'd improve
 
@@ -704,25 +704,25 @@ The job in the burst test that finished at 37.0s sat in `started` for about 23s,
 - **Without the queue (A)**, 90 of 100 users got the degraded message, 5 got the primary model and 5 the backup, and the HTTP error rate was 0% because a degraded answer is still a `200`.
 - **With one worker (B)**, 73 of 100 requests were accepted (27 got a `503`), every accepted job got a primary-model answer and the fake raised no 429s. Throughput was 5.2 and 5.4 jobs per minute across two runs, which is the limiter's rate. The cost was latency: median wait 387s in the second run.
 - **With ten workers (C)**, all 100 were accepted and answered, none failed, but 39 ran on the backup model after waiting out a 90s limiter timeout. Total throughput rose to 8.3 jobs per minute, because the backup has its own limiter.
-- **The depth cap was soft under a burst.** `MAX_QUEUE_DEPTH` is 50, but 54, 59, 73 and 100 jobs were accepted across four runs.
+- **The depth cap was soft under a burst, then fixed.** `MAX_QUEUE_DEPTH` was 50, but 54, 59, 73 and 100 jobs were accepted across four runs. Wrapping the check and the enqueue in one asyncio.Lock fixed it: 100 simultaneous requests with no worker accepted exactly 50 and rejected 50. A final run with the cap at 10 and one worker accepted 11 (the cap plus the job the worker had already taken) and answered all 11 from the primary within 121.5s.
 
 ### Results
 
 Real answers = primary + backup. Throughput = real answers per minute of wall-clock time.
 
-| | A: `/output`, no queue | B run 1: `/jobs`, 1 worker | B run 2: `/jobs`, 1 worker | C: `/jobs`, 10 workers |
-|---|---|---|---|---|
-| Accepted | 100 | 59 | 73 | 100 |
-| Rejected (`503`) | 0 | 29 | 27 | 0 |
-| Lost (connection errors) | 0 | 12 | 0 | 0 |
-| Primary answers | 5 | 59 | 73 | 61 |
-| Backup answers | 5 | 0 | 0 | 39 |
-| Degraded answers | 90 | 0 | 0 | 0 |
-| Failed jobs | n/a | 0 | 0 | 0 |
-| Fake 429s (primary / backup) | 95 / 90 | 0 / 0 | 0 / 0 | 0 / 0 |
-| Wall clock | 7.0s | 677s | 809s | 720s |
-| Throughput (real answers/min) | n/a (10 in 7s) | 5.2 | 5.4 | 8.3 |
-| p50 / p95 latency, real answers | 3.7s / 7.0s | 321s / 627s | 387s / 766s | 335s / 661s |
+| | A: `/output`, no queue | B run 1: `/jobs`, 1 worker | B run 2: `/jobs`, 1 worker | C: `/jobs`, 10 workers | D: `/jobs`, 1 worker, cap 10
+|---|---|---|---|---|---|
+| Accepted | 100 | 59 | 73 | 100 | 11 |
+| Rejected (`503`) | 0 | 29 | 27 | 0 | 89 |
+| Lost (connection errors) | 0 | 12 | 0 | 0 | 0 |
+| Primary answers | 5 | 59 | 73 | 61 | 11 |
+| Backup answers | 5 | 0 | 0 | 39 | 0| 
+| Degraded answers | 90 | 0 | 0 | 0 | 0| 
+| Failed jobs | n/a | 0 | 0 | 0 | 0|
+| Fake 429s (primary / backup) | 95 / 90 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| Wall clock | 7.0s | 677s | 809s | 720s | 121.5s |
+| Throughput (real answers/min) | n/a (10 in 7s) | 5.2 | 5.4 | 8.3 | 5.4 |
+| p50 / p95 latency, real answers | 3.7s / 7.0s | 321s / 627s | 387s / 766s | 335s / 661s | 61s / 122s |
 
 Notes on reading the table:
 - A's latency is computed from the 10 primary and backup rows in the saved report. The report's own p50 of 1.2s includes the 90 degraded answers, which fail fast.
@@ -736,6 +736,7 @@ Notes on reading the table:
 | A | 5 primary, 5 backup, 90 degraded; about 95 primary 429s; 0% HTTP errors | 5 / 5 / 90; 95 primary and 90 backup 429s; 0% HTTP errors (all `200`) |
 | B | about 50 accepted and about 50 rejected, all primary, about 0 429s, last job near 10 min | 73 accepted and 27 rejected (second run), all primary, 0 429s, last job at 13.5 min |
 | C | 80 primary, 20 rejected, none failed; no throughput gain from extra workers | 61 primary, 39 backup, 0 rejected, none failed; 8.3 jobs/min against 5.4 |
+| D | about 10 to 11 accepted, about 89 rejected, all primary, no 429s, about 2 min | 11 accepted, 89 rejected, all primary, 0 429s, 121.5s |
 
 A matched exactly. B's accepted count was off because of the soft cap. C was wrong in two ways: I predicted no throughput gain and some rejections. I had treated the primary's limiter as the whole system, but the backup model has its own limiter, and the queue's depth check counts only jobs still waiting, not jobs a worker has already taken.
 
@@ -746,6 +747,8 @@ A matched exactly. B's accepted count was off because of the soft cap. C was wro
 **B - one worker.** The worker started jobs at the limiter's rate and never hit a 429. The finish times arrive in bursts of five about a minute apart, which is the 5-per-window limit directly. The worker was busy about 25 to 30% of the time (73 jobs at about 3 to 3.5s each in 809s), so one worker is already more than enough, which is what the sizing calculation below predicts. The trade-off against A: 73 users got a real answer instead of 10, at a median wait of 6.4 minutes, which is too long for a chat interface.
 
 **C - ten workers.** The primary stayed saturated at 5.1 jobs per minute (61 jobs in 12 minutes), so it still set the wall clock. The 39 other jobs lost the race for a primary slot, waited out the 90s `max_wait`, and fell to the backup. The worker logs account for them exactly: 39 `[tier 0 gemini-2.5-flash failed: TimeoutError: no gemini-2.5-flash rate-limit slot within 90s]` lines, 39 backup answers, 0 `AllTiersFailed`, 0 tracebacks. The backup averaged about 3.3 jobs per minute against its own limit of 5, so it never became a bottleneck, which is why nothing failed. Total throughput reached 83% of the 10 per minute the two limiters allow together.
+
+**D - depth 10.** The accepted count was the cap plus one, because the worker had pulled a job off the queue before the burst finished arriving. Jobs finished in three groups of 5, 5 and 1 (at 8.6 to 21.5s, 61.0 to 78.3s and 121.5s), which is the 5-per-window limit directly. Throughput was 5.4 jobs per minute, the same as B, so the cap trades rejections for shorter waits and does not change throughput. Depth 50 gave a 13.5-minute worst wait and depth 10 gave 2 minutes.
 
 Mechanism (inferred from the code and the logs, not separately instrumented):
 - Each waiting worker calls `INCR` on the window's counter once a second, so in each new window the first five to poll win. There is no first-in-first-out order.
@@ -762,7 +765,8 @@ What the extra workers cost:
 
 - **Workers needed = rate x average latency.** 5 per minute is 0.083 per second, times about 3s is 0.25 calls in flight, so 1 worker. A second worker only adds another idle waiter on the limiter. Workers matter once rate x latency exceeds 1, for example 600 RPM at 3s needs about 30 in flight.
 - **Queue depth = rate x longest wait I'll accept.** At 5 per minute, a 2-minute cap means a depth of 10. The current 50 means a 10-minute wait for the last job in the queue, and B's measured median was 6.4 minutes.
-- **The depth is a soft cap in practice** (see below), so these are targets, not guarantees. I did not run a depth-10 simulation to confirm the formula.
+Queue depth = rate x tolerable wait, minus one for the in-flight job. At 5 per minute and a 2-minute target, that is 9. Run D used 10, admitted 11 jobs and finished at 121.5s, about 1.5s over.
+- **Waits come in whole limiter windows.** The worst wait is jobs / 5 rounded up, in minutes. Ten jobs fit in two windows (last finish about 80s), and 11 spilled into a third. The burst was aligned to the start of a minute, which is the best case. A burst landing mid-window would wait longer. Cap 9 was not run, so the two-window claim is arithmetic plus the group sizes seen in run D.
 
 ### Which saved report backs which claim
 
@@ -772,7 +776,8 @@ What the extra workers cost:
 | B run 1: 59 accepted, 12 lost | `B_1worker_20261119_220904.json` | Run before the file-descriptor limit was raised |
 | B run 2: 73 accepted, 0 errors | `B_1worker_20261119_224111.json` | The clean B result |
 | C: 61 primary, 39 backup | `C_10workers_20261122_114303.json` | Worker output kept locally in `sim_logs_C/` (git-ignored) |
-| 54 accepted with no worker running | console output only | The capacity check (`-n 100 --timeout 20`); the report was not kept |
+| Cap exact at 50: 50 accepted, 50 rejected, no worker | `D_cap_check_20261123_184146.json` | The 54 before the fix came from console output only |
+| Depth 10: 11 accepted, 121.5s | `D_depth10_20261124_081004.json` | One run, fake Gemini |
 
 ### Validating the harness before trusting it
 
@@ -797,16 +802,18 @@ What the extra workers cost:
 - **The fake isn't validated against the real API.** Latency, the 8s tail and the 0.4s embedding delay are assumptions. Not modelled: tokens-per-minute limits, real quota behaviour (the 20-hour daily retry), `/ws`.
 - **One run per configuration**, except B (two runs, whose accepted counts differ by 14). C was not repeated, so its 61 / 39 split has no variance estimate.
 - **Single burst arrival.** A steady arrival rate would behave differently, for example the queue would not fill and the limiter would pace calls without long waits.
-- **The depth cap is soft under a burst.** Against `MAX_QUEUE_DEPTH = 50`: 54 accepted with no worker running, then 59, 73 and 100 in the runs above. The check and the enqueue are separate awaited steps, so many concurrent requests can read the depth before any enqueue lands, and workers that have already taken a job don't count. The race is my hypothesis and I haven't tested it, and the trend with load is a correlation across four runs. This also qualifies section 10: the `503` backpressure was verified with sequential requests, and a burst gets past it.
+- **The depth cap is exact only within one server process (see section 10).** Before the lock, bursts admitted 54, 59, 73 and 100 against a cap of 50.
 - **12 requests were lost in B run 1** with `ConnectionError` in about 0.2s, before reaching the app. Raising `ulimit -n` from 256 to 4096 in both the server and load-test shells took errors to 0. macOS also had a low listen backlog (`somaxconn` 128). I did not test the two separately and the error messages weren't captured in that run, so the cause is unconfirmed.
 - **The no-fallback worst case is untested.** In C the backup averaged 3.3 of its 5 per minute. A heavier load would push it to its own timeout, then `AllTiersFailed`, retries and `failed` jobs; none of that was exercised here.
 - **Workers idle while waiting for a slot**, and the limiter is a fixed window that can allow up to about 2x the rate across a boundary (already noted in section 10).
 - **Single machine, macOS, `rq.SimpleWorker`**, which has no crash isolation.
+- **Rejected requests were slower with a worker running.** They took 1.1 to 1.6s in run D against about 0.5s in the no-worker run. The lock serialises both, so my hypothesis is the running worker and server competing for Redis and CPU. I haven't tested it.
+- Run D is one run against the fake, so it shows the arithmetic works, not that real Gemini latency would give the same numbers.
 
 ### What I'd improve
 
-- Make the depth check atomic: a lock around check and enqueue (valid for one server process only), or a Redis counter incremented before enqueueing. Verify with the no-worker run, which should accept exactly 50.
-- Run a depth-10 simulation to test the sizing formula (expect about 10 to 14 accepted and a wait under about 3 minutes).
+- ~~Make the depth check atomic~~ - done with an asyncio.Lock; multi-process needs a Redis-side check.
+- ~~Run a depth-10 simulation to test the sizing formula~~ - done (run D). Remaining: run cap 9 to confirm the two-window step.
 - Validate the fake against 10 to 15 real free-tier calls.
 - Decide what a limiter timeout should do: send overflow straight to the backup, raise `max_wait` above the worst-case queue wait, or make waiting fair (a ticket queue instead of racing on `INCR`).
 - Give rate-limit spillover its own notice instead of "the primary is unavailable".
@@ -900,6 +907,7 @@ python load_test.py --endpoint jobs --label B_1worker --note "workers=1 depth=50
 python load_test.py --endpoint jobs --label C_10workers --note "workers=10 depth=50"
 python -m rag_chatbot.check_fake_llm
 ```
+add MAX_QUEUE_DEPTH=10 before uvicorn for the depth-10 run
 
 ## Files
 

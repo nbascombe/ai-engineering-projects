@@ -36,7 +36,8 @@ r = redis.Redis(decode_responses=True)
 # RQ needs a sync connection WITHOUT decode_responses (it stores binary job data).
 rq_conn = SyncRedis()
 task_queue = Queue("llm", connection=rq_conn)
-MAX_QUEUE_DEPTH = 50
+MAX_QUEUE_DEPTH = int(os.getenv("MAX_QUEUE_DEPTH", "50"))   # env var is used in Gap 2
+enqueue_lock = asyncio.Lock()
 # String path: the API never imports the worker module (which imports this file).
 JOB_FUNC = "rag_chatbot.worker_tasks.answer_question"
 
@@ -364,19 +365,16 @@ async def create_job(question: Question, response: Response):
         response.status_code = 200
         return {"job_id": None, "status": "finished",
                 "result": {"answer": cached, "tier": 0, "cached": True}}
-
-    depth = await asyncio.to_thread(len, task_queue)
-    if depth >= MAX_QUEUE_DEPTH:             # backpressure: refuse instead of backing up
-        raise HTTPException(status_code=503, detail="Queue is full, try again shortly.",
-                            headers={"Retry-After": "30"})
-
-    job = await asyncio.to_thread(
-        task_queue.enqueue, JOB_FUNC, question.content,
-        job_timeout=300,        # max run time, including waiting for a rate-limit slot
-        result_ttl=3600,        # keep answers for polling clients (default is 500s)
-        failure_ttl=86400,
-        retry=Retry(max=2, interval=[15, 45]),   # retried only if the job raises
-    )
+    async with enqueue_lock:
+        depth = await asyncio.to_thread(len, task_queue)
+        if depth >= MAX_QUEUE_DEPTH:
+            raise HTTPException(status_code=503, detail="Queue is full, try again shortly.",
+                                headers={"Retry-After": "30"})
+        job = await asyncio.to_thread(
+            task_queue.enqueue, JOB_FUNC, question.content,
+            job_timeout=300, result_ttl=3600, failure_ttl=86400,
+            retry=Retry(max=2, interval=[15, 45]),
+        )
     return {"job_id": job.id, "status": "queued"}
 
 

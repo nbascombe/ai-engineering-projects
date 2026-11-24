@@ -1,0 +1,731 @@
+{
+  "summary": {
+    "label": "D_cap_check",
+    "note": "no worker, cap 50",
+    "endpoint": "jobs",
+    "n": 100,
+    "started": "2026-11-23T18:41:25",
+    "wall_clock_s": 21.0,
+    "accepted": 50,
+    "rejected_503": 50,
+    "errors": 0,
+    "tiers": {
+      "rejected": 50,
+      "timeout": 50
+    },
+    "latency_answered_s": {
+      "p50": null,
+      "p95": null,
+      "max": null
+    },
+    "fake_api_attempts": {},
+    "fake_api_429s": {},
+    "latency_useful_s": {
+      "p50": null,
+      "p95": null,
+      "max": null
+    }
+  },
+  "requests": [
+    {
+      "i": 0,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.509,
+      "enqueue_s": 0.509
+    },
+    {
+      "i": 1,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.515,
+      "enqueue_s": 0.515
+    },
+    {
+      "i": 2,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.036,
+      "enqueue_s": 0.448
+    },
+    {
+      "i": 3,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.721,
+      "enqueue_s": 0.321
+    },
+    {
+      "i": 4,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 21.0,
+      "enqueue_s": 0.467
+    },
+    {
+      "i": 5,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.485,
+      "enqueue_s": 0.485
+    },
+    {
+      "i": 6,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.974,
+      "enqueue_s": 0.42
+    },
+    {
+      "i": 7,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.81,
+      "enqueue_s": 0.376
+    },
+    {
+      "i": 8,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.914,
+      "enqueue_s": 0.386
+    },
+    {
+      "i": 9,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.721,
+      "enqueue_s": 0.317
+    },
+    {
+      "i": 10,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.532,
+      "enqueue_s": 0.532
+    },
+    {
+      "i": 11,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.525,
+      "enqueue_s": 0.525
+    },
+    {
+      "i": 12,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.528,
+      "enqueue_s": 0.271
+    },
+    {
+      "i": 13,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.973,
+      "enqueue_s": 0.43
+    },
+    {
+      "i": 14,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.502,
+      "enqueue_s": 0.502
+    },
+    {
+      "i": 15,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.512,
+      "enqueue_s": 0.511
+    },
+    {
+      "i": 16,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.503,
+      "enqueue_s": 0.503
+    },
+    {
+      "i": 17,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.633,
+      "enqueue_s": 0.31
+    },
+    {
+      "i": 18,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.968,
+      "enqueue_s": 0.457
+    },
+    {
+      "i": 19,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.975,
+      "enqueue_s": 0.426
+    },
+    {
+      "i": 20,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.54,
+      "enqueue_s": 0.54
+    },
+    {
+      "i": 21,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.965,
+      "enqueue_s": 0.386
+    },
+    {
+      "i": 22,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.528,
+      "enqueue_s": 0.528
+    },
+    {
+      "i": 23,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.83,
+      "enqueue_s": 0.381
+    },
+    {
+      "i": 24,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.026,
+      "enqueue_s": 0.473
+    },
+    {
+      "i": 25,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.998,
+      "enqueue_s": 0.458
+    },
+    {
+      "i": 26,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.518,
+      "enqueue_s": 0.518
+    },
+    {
+      "i": 27,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.496,
+      "enqueue_s": 0.496
+    },
+    {
+      "i": 28,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.54,
+      "enqueue_s": 0.54
+    },
+    {
+      "i": 29,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.515,
+      "enqueue_s": 0.515
+    },
+    {
+      "i": 30,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.911,
+      "enqueue_s": 0.342
+    },
+    {
+      "i": 31,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.769,
+      "enqueue_s": 0.355
+    },
+    {
+      "i": 32,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.912,
+      "enqueue_s": 0.394
+    },
+    {
+      "i": 33,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.009,
+      "enqueue_s": 0.445
+    },
+    {
+      "i": 34,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.525,
+      "enqueue_s": 0.525
+    },
+    {
+      "i": 35,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.87,
+      "enqueue_s": 0.42
+    },
+    {
+      "i": 36,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.973,
+      "enqueue_s": 0.404
+    },
+    {
+      "i": 37,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.02,
+      "enqueue_s": 0.441
+    },
+    {
+      "i": 38,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.488,
+      "enqueue_s": 0.488
+    },
+    {
+      "i": 39,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.796,
+      "enqueue_s": 0.338
+    },
+    {
+      "i": 40,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.49,
+      "enqueue_s": 0.49
+    },
+    {
+      "i": 41,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.513,
+      "enqueue_s": 0.513
+    },
+    {
+      "i": 42,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.519,
+      "enqueue_s": 0.519
+    },
+    {
+      "i": 43,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.808,
+      "enqueue_s": 0.327
+    },
+    {
+      "i": 44,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.606,
+      "enqueue_s": 0.29
+    },
+    {
+      "i": 45,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.475,
+      "enqueue_s": 0.475
+    },
+    {
+      "i": 46,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.49,
+      "enqueue_s": 0.49
+    },
+    {
+      "i": 47,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.501,
+      "enqueue_s": 0.501
+    },
+    {
+      "i": 48,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.494,
+      "enqueue_s": 0.494
+    },
+    {
+      "i": 49,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.602,
+      "enqueue_s": 0.294
+    },
+    {
+      "i": 50,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.994,
+      "enqueue_s": 0.434
+    },
+    {
+      "i": 51,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.539,
+      "enqueue_s": 0.539
+    },
+    {
+      "i": 52,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.502,
+      "enqueue_s": 0.502
+    },
+    {
+      "i": 53,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.536,
+      "enqueue_s": 0.536
+    },
+    {
+      "i": 54,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.634,
+      "enqueue_s": 0.329
+    },
+    {
+      "i": 55,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.037,
+      "enqueue_s": 0.443
+    },
+    {
+      "i": 56,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.497,
+      "enqueue_s": 0.497
+    },
+    {
+      "i": 57,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.694,
+      "enqueue_s": 0.303
+    },
+    {
+      "i": 58,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.492,
+      "enqueue_s": 0.492
+    },
+    {
+      "i": 59,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.484,
+      "enqueue_s": 0.484
+    },
+    {
+      "i": 60,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.036,
+      "enqueue_s": 0.46
+    },
+    {
+      "i": 61,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.519,
+      "enqueue_s": 0.519
+    },
+    {
+      "i": 62,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.54,
+      "enqueue_s": 0.54
+    },
+    {
+      "i": 63,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.537,
+      "enqueue_s": 0.537
+    },
+    {
+      "i": 64,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.502,
+      "enqueue_s": 0.502
+    },
+    {
+      "i": 65,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.504,
+      "enqueue_s": 0.504
+    },
+    {
+      "i": 66,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.874,
+      "enqueue_s": 0.364
+    },
+    {
+      "i": 67,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.491,
+      "enqueue_s": 0.491
+    },
+    {
+      "i": 68,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.845,
+      "enqueue_s": 0.37
+    },
+    {
+      "i": 69,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.479,
+      "enqueue_s": 0.479
+    },
+    {
+      "i": 70,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.515,
+      "enqueue_s": 0.269
+    },
+    {
+      "i": 71,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.512,
+      "enqueue_s": 0.512
+    },
+    {
+      "i": 72,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.818,
+      "enqueue_s": 0.334
+    },
+    {
+      "i": 73,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.942,
+      "enqueue_s": 0.403
+    },
+    {
+      "i": 74,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.906,
+      "enqueue_s": 0.423
+    },
+    {
+      "i": 75,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.512,
+      "enqueue_s": 0.512
+    },
+    {
+      "i": 76,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.938,
+      "enqueue_s": 0.402
+    },
+    {
+      "i": 77,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.859,
+      "enqueue_s": 0.354
+    },
+    {
+      "i": 78,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.481,
+      "enqueue_s": 0.481
+    },
+    {
+      "i": 79,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.437,
+      "enqueue_s": 0.437
+    },
+    {
+      "i": 80,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.523,
+      "enqueue_s": 0.523
+    },
+    {
+      "i": 81,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.008,
+      "enqueue_s": 0.468
+    },
+    {
+      "i": 82,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.806,
+      "enqueue_s": 0.347
+    },
+    {
+      "i": 83,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.014,
+      "enqueue_s": 0.468
+    },
+    {
+      "i": 84,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.514,
+      "enqueue_s": 0.514
+    },
+    {
+      "i": 85,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.452,
+      "enqueue_s": 0.452
+    },
+    {
+      "i": 86,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.796,
+      "enqueue_s": 0.36
+    },
+    {
+      "i": 87,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.903,
+      "enqueue_s": 0.395
+    },
+    {
+      "i": 88,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.455,
+      "enqueue_s": 0.455
+    },
+    {
+      "i": 89,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.834,
+      "enqueue_s": 0.386
+    },
+    {
+      "i": 90,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.576,
+      "enqueue_s": 0.292
+    },
+    {
+      "i": 91,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.449,
+      "enqueue_s": 0.449
+    },
+    {
+      "i": 92,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.475,
+      "enqueue_s": 0.475
+    },
+    {
+      "i": 93,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.863,
+      "enqueue_s": 0.339
+    },
+    {
+      "i": 94,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.772,
+      "enqueue_s": 0.322
+    },
+    {
+      "i": 95,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.506,
+      "enqueue_s": 0.506
+    },
+    {
+      "i": 96,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.51,
+      "enqueue_s": 0.51
+    },
+    {
+      "i": 97,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.447,
+      "enqueue_s": 0.447
+    },
+    {
+      "i": 98,
+      "status": 202,
+      "tier": "timeout",
+      "latency_s": 20.012,
+      "enqueue_s": 0.403
+    },
+    {
+      "i": 99,
+      "status": 503,
+      "tier": "rejected",
+      "latency_s": 0.49,
+      "enqueue_s": 0.49
+    }
+  ]
+}
