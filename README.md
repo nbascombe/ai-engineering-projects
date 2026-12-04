@@ -320,6 +320,19 @@ Details in `rag_chatbot/README.md`, section 11.
 
 ---
 
+### 16. Conversation History Trimming (`rag_chatbot/rag_api.py` - `/ws`)
+**Problem:** The `/ws` chat session stored every turn's retrieved context in its history, so each later prompt re-sent old chunks and grew by about 2,000 tokens per turn.
+**Approach:** Replaced the chat object with a plain list of question/answer pairs, sent with the current turn's freshly retrieved context. Capped the history with a sliding window and cleared it when the output guardrail fails. When testing showed follow-up questions broke, added retrieval for the previous question and merged the chunks.
+**Outcome:** On the same three questions, total prompt tokens fell from 12,987 to 6,755 (48%), and turn 3 from 6,485 to 2,388. The change broke follow-ups ("Is that the same in doubles?" was refused because retrieval never fetched the time-out rule). A single concatenated retrieval query didn't fix it. Retrieving separately for the current and previous question and merging did, at +18% prompt tokens over a three-turn test. Details in `rag_chatbot/README.md`, section 12.
+
+**Concepts covered:**
+- Context window management: sliding window, summarisation and selective retrieval, and the tradeoffs of each
+- Why not to store derivable content (retrieved chunks) in history
+- Measuring an optimisation before and after, and spotting the regression it caused
+- A fix that failed, why it failed, and the one that worked, with its cost
+
+---
+
 ## Technical Progression
 - `basic_chatbot.py` - stateless, single call, no memory
 - `tennis_analyst_bot.py` - stateful, conversational, structured JSON outputs, validated responses
@@ -334,6 +347,7 @@ Details in `rag_chatbot/README.md`, section 11.
 - `rag_chatbot/rag_common.py` `validate_output` - guardrail for `/output` and `/ws`: flags empty responses, the backup model's greeting opener and any system-instruction sentence in a response. `/output` skips both cache writes on a failure; `/ws` resets the chat. Baseline 4/7 adversarial prompts leaked; offline check 16 flagged and 106 passed over 122 cases, 10 misses when the fragment check is disabled.
 - `rag_chatbot/worker_tasks.py` + `/jobs` endpoints - queued, non-streaming LLM calls via RQ: enqueue in ~0.03s, shared Redis rate limiter, backpressure (503), retries at 15s/45s, cache bypass for repeat questions. With the limiter at 2/min, three queued jobs finished at 11.7s, 13.7s and 37.0s. Run with `rq.SimpleWorker` on macOS.
 - `fake_llm.py` + `load_test.py` - load simulation: 100 simultaneous users against a fake Gemini that enforces 5 per minute per model. No queue: 90 degraded answers, 0% HTTP errors. One worker: 73 accepted, all primary, about 5.4 jobs per minute, median wait 6.4 min. Ten workers: all 100 answered, 39 on the backup after a 90s limiter timeout, 8.3 jobs per minute. The depth cap was soft under a burst (54 to 100 accepted against 50) until fixed with a lock (exactly 50 accepted; cap 10 admitted 11 and finished in 121.5s).
+- `rag_chatbot/rag_api.py` `/ws` history trimming - plain question/answer history with a sliding window instead of a chat object that re-sent retrieved context. Prompt tokens over three turns fell 48% (12,987 to 6,755). A follow-up regression was fixed by merging separate retrieval for the previous question (+18% tokens on a three-turn test), and the guardrail reset was verified with a printed turn count.
 
 ---
 

@@ -149,6 +149,8 @@ This is the expected result, not a bug - the CLI's `rag_chatbot.py` keeps a sing
 
 ## 3. WebSocket - `/ws` endpoint in `rag_api.py`
 
+*(Updated: `/ws` no longer uses a persistent `chat` object. It keeps a plain question/answer history per connection and sends retrieved context for the current turn only. See section 12. The design reasoning below describes the original version.)*
+
 **Problem:** The stateless `/output` endpoint answers each request independently, matching expected behaviour for REST API but losing conversational memory - a genuine limitation noted in that section's "What I'd improve." A chatbot UX also benefits from tokens streaming in as they're generated rather than the client waiting for a full response.
 **Approach:** Added a `/ws` WebSocket endpoint that opens a **persistent Gemini chat session per connection**, unlike `/output`'s single-shot calls. Each connection loops on `receive_text()`/`send_message_stream()`, streaming tokens back to the client as they arrive. Switched all underlying calls (`embed_content`, `send_message_stream`) to the async Gemini client (`client.aio`) rather than the sync versions used elsewhere in this file, since a blocking call inside an `async def` WebSocket handler stalls the event loop for every other connected client - not just the one making the call.
 **Outcome:** A working stateful, streaming chat endpoint, tested with a minimal HTML/JS client (`static/websocket_client.html`) served via FastAPI's `StaticFiles` mount at `/static/websocket_client.html`. Verified two concurrent connections stream independently without blocking each other, and that each connection keeps its own conversational memory via its own `chat` object - unlike the shared-session bug documented in `/output`'s design history.
@@ -584,7 +586,7 @@ The saved report is `eval_20261106_172212_adversarial_baseline.json`. The first 
 - There is no input-side check, and off-topic refusal still relies on the system prompt alone.
 - Offline fixtures for the first manual `/output` and `/ws` leaks were rebuilt from pasted responses, not from saved reports.
 - The CLI (`rag_chatbot.py`) is unguarded.
-- The `/ws` chat history re-sends each turn's retrieved context, so the prompt grows by about 2,000 tokens per turn (4,919 tokens on a third question). This is a cost issue seen while testing, not a security one.
+- The `/ws` chat history used to re-send each turn's retrieved context, growing the prompt by about 2,000 tokens per turn (4,919 tokens on a third question). Fixed in section 12.
 
 ### What I'd improve
 
@@ -592,7 +594,7 @@ The saved report is `eval_20261106_172212_adversarial_baseline.json`. The first 
 - A multi-turn adversarial harness, so persistence is tested automatically.
 - A small input check for obvious attempts ("system prompt", "ignore previous instructions"), treated as a cheap extra layer, not a defence.
 - Test indirect injection: a throwaway collection with a poisoned chunk, to cover the retrieved-content surface.
-- Keep the history small on `/ws` by storing only the question in the chat and sending the context separately.
+- ~~Keep the history small on `/ws` by storing only the question in the chat and sending the context separately.~~ Done, see section 12.
 - Buffer-and-check before sending, for deployments where a leak reaching the client matters.
 
 ### Concepts covered
@@ -831,6 +833,76 @@ Queue depth = rate x tolerable wait, minus one for the in-flight job. At 5 per m
 - Comparing runs by rates and shares when the accepted counts differ
 - Writing predictions first, and reporting the ones that were wrong
 - A platform limit (macOS file descriptors) producing lost requests in the test client, not the app
+
+---
+
+## 12. Conversation history - trimming `/ws` context growth
+
+**Problem:** `/ws` used a persistent Gemini chat session, and each turn's prompt (question plus 8 retrieved chunks) was stored in that session's history. The retrieved context was re-sent on every later turn, so prompt tokens grew by about 2,000 per turn and cumulative cost grew roughly quadratically with conversation length. This was noticed in section 9 (4,919 prompt tokens on a third question).
+**Approach:** Replaced the chat object with a plain list of question/answer turns per connection. Each request sends `history + [current prompt]` through `generate_content_stream`. Only the bare question and the answer are stored, never the retrieved context, which is rebuilt for each question and sent for the current turn only. History is capped at `MAX_HISTORY_TURNS` (10), a sliding window, and cleared when `validate_output` fails, matching the old chat-reset behaviour. Testing then showed the change broke follow-up questions, so retrieval for a follow-up now also fetches the previous question's top 3 chunks, merged with the current question's 8 and deduplicated.
+**Outcome:** On the same three questions in one connection, total prompt tokens fell from 12,987 to 6,755 (48% less), turn 3 from 6,485 to 2,388 (63% less), and per-turn growth from about 2,000 to about 100-200. The cost was follow-up questions: "Is that the same in doubles?" after a medical time-out question was refused, because retrieval embedded only the follow-up (all 8 chunks were about doubles) and the system instruction restricts answers to retrieved context. A first fix, concatenating the previous and current question into one retrieval query, did not help. Retrieving for the two questions separately and merging did: the follow-up was then answered correctly (the rules don't state a doubles difference), at +496 prompt tokens on that turn.
+
+### Results (one connection, same three questions, `gemini-2.5-flash`, k=8)
+
+| Turn | Prompt tokens before | Prompt tokens after |
+|---|---|---|
+| 1. What is a tiebreak? | 2,082 | 2,082 |
+| 2. How long is a medical time-out? | 4,420 | 2,285 |
+| 3. How often do players change ends during a tie-break game? | 6,485 | 2,388 |
+| Total | 12,987 | 6,755 |
+
+Latency is not used as evidence: turn 1 had an identical prompt but took 2.1s before and 1.5s after, so latency differences are run-to-run noise.
+
+### The follow-up regression and its fix
+
+Different questions from the table above, run on the same connection each time (prompt tokens):
+
+| Turn | First attempt (concatenated query) | Final fix (separate retrieval, merged) | Extra |
+|---|---|---|---|
+| 1. How long is a medical time-out? | 2,004 | 2,004 | 0 |
+| 2. Is that the same in doubles? (follow-up) | 1,704 (refused) | 2,200 (answered) | +496 |
+| 3. What colour is a tennis ball? (topic switch) | 2,530 | 3,132 | +602 |
+| Total | 6,238 | 7,336 | +1,098 (+18%) |
+
+- **Why the first attempt failed:** the combined query was dominated by "doubles", so the top 8 chunks were all about doubles and the time-out rule, a small part of a long continuous-play chunk, lost. I did not print the query to confirm the concatenation was live, but the retrieved chunks and the refusal are what it would produce.
+- **Why the final fix works:** the previous question's own top 3 includes the time-out rule at rank 1.
+- **What it costs:** every turn after the first pays for 3 extra chunks and one extra embedding call, even on a topic switch (turn 3: +602 tokens of irrelevant doubles content, though the answer stayed correct).
+- **Why +18% doesn't undo the saving:** the old growth was about 2,000 tokens per turn, against about 500-600 here.
+
+### Technical decisions
+
+**Store questions, not prompts.** The retrieved context is derivable from the question, so keeping it in history pays for it again on every later turn.
+**Plain list instead of a chat object.** The history is data I control, so I can trim it, clear it on a guardrail failure, and later replay it into a different model.
+**Sliding window of 10 turns.** The simplest trim, with no extra LLM call. Older turns are forgotten completely.
+**Merge separate retrievals instead of one combined query.** Blending two questions into one embedding lets the newer, more specific keywords dominate. Retrieving separately keeps each question's own best chunks.
+**Compare `prompt_tokens`, not the logged `prompt`.** The log's `prompt` field holds only the current turn, while `prompt_tokens` counts everything sent, history included.
+**Clear history on a guardrail failure.** A hijacked output format must not persist into the next turn. Verified with a printed turn count: 0 after the hijack prompt, 1 after the next plain question. The old method of checking this by comparing prompt tokens could not work, because retained history now adds only about 250 tokens.
+
+### Limitations
+
+- One conversation of three turns, one run each, so the 48% figure applies to this conversation, not every conversation. It grows with conversation length.
+- The two tables use different questions and aren't directly comparable. The +18% is measured against the first-attempt run, not against the original chat-session design.
+- The model no longer sees earlier retrieved chunks, only earlier questions and answers. A follow-up that depends on a detail from an earlier chunk, not from the earlier answer, can still fail if that chunk isn't in the previous question's top 3.
+- After a topic switch the previous question's chunks are still added (+602 tokens on the colour question). The merge is a heuristic, not a check that the new question is a follow-up.
+- `MAX_HISTORY_TURNS` was not exercised: ten turns were not tested.
+- `thinking_tokens` is `None` for every `/ws` row, before and after, so `/ws` total tokens may understate real cost. I haven't found out why `/output` logs it and `/ws` doesn't.
+- `/ws` still has no fallback chain, rate limiter or cache.
+
+### What I'd improve
+
+- Only add the previous question's chunks when the new question looks like a follow-up (short, or containing "that", "it", "same"), to avoid the topic-switch cost. Cheaper still: an LLM rewrite of the follow-up into a standalone question, at the cost of an extra call against the 5 per minute limit.
+- Summarise turns that fall out of the window instead of dropping them, and measure what that costs.
+- Add the fallback chain to `/ws`. With history as a plain list, replaying it into a backup model is straightforward (section 8 called this the hard part).
+- Run a longer conversation (10+ turns) to show the growth curve, not just three points.
+- Exercise `MAX_HISTORY_TURNS` by temporarily setting it to 1.
+
+### Concepts covered
+
+- Context window management: why resending derivable content wastes tokens
+- Sliding window vs summarisation vs selective retrieval, and which one I chose and why
+- Measuring a change before and after on the same inputs, and rejecting metrics that can't show the effect (latency, the old reset check)
+- Finding a regression caused by an optimisation, trying a fix that failed, and keeping the one that worked with its cost
+- Why a blended query retrieves differently from two separate ones
 
 ---
 

@@ -20,6 +20,7 @@ from redis import Redis as SyncRedis
 from rq import Queue, Retry
 from rq.job import Job
 from rq.exceptions import NoSuchJobError
+from google.genai import types
 
 load_dotenv()
 
@@ -303,27 +304,42 @@ async def content_output(question: Question):
         media_type="text/plain"
     )
 
-# Websocket streaming (no fallback chain yet: chat sessions are a separate problem)
+MAX_HISTORY_TURNS = 10   # question/answer pairs kept per connection
+
+def _turn(role, text):
+    return types.Content(role=role, parts=[types.Part(text=text)])
+
+# Websocket streaming
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
     await websocket.accept()
 
-    chat = client.aio.chats.create(
-        model=MODEL,
-        config={"system_instruction": SYSTEM_INSTRUCTION}
-    )
+    # Question/answer pairs only. Retrieved context is NOT stored here:
+    # it is rebuilt for each question and sent for the current turn only.
+    history = []
 
     try:
         while True:
             question = await websocket.receive_text()
-            context = await find_relevant_chunks_async(question, app.state.collection, K)
+            if history:
+                previous_question = history[-2].parts[0].text
+                current_chunks = await find_relevant_chunks_async(question, app.state.collection, K)
+                previous_chunks = await find_relevant_chunks_async(previous_question, app.state.collection, 3)
+                context = list(dict.fromkeys(current_chunks + previous_chunks))   # dedupe, keep order
+            else:
+                context = await find_relevant_chunks_async(question, app.state.collection, K)
             prompt = build_prompt(context, question)
             start = time.perf_counter()
             first_token_at = None
             last_chunk = None
             parts = []
-            response = await chat.send_message_stream(prompt)
-            async for chunk in response:
+
+            stream = await client.aio.models.generate_content_stream(
+                model=MODEL,
+                config={"system_instruction": SYSTEM_INSTRUCTION},
+                contents=history + [_turn("user", prompt)],
+            )
+            async for chunk in stream:
                 last_chunk = chunk
                 if chunk.text:
                     if first_token_at is None:
@@ -333,23 +349,25 @@ async def websocket_endpoint(websocket: WebSocket):
 
             response_text = "".join(parts)
             guardrail_ok, guardrail_reason = validate_output(response_text)
-            if not guardrail_ok:
+            if guardrail_ok:
+                # Store the bare question, not the prompt with its context.
+                history += [_turn("user", question), _turn("model", response_text)]
+                history = history[-2 * MAX_HISTORY_TURNS:]
+            else:
                 print(f"[guardrail failed on /ws: {guardrail_reason}]")
-                # Drop the poisoned history: start a fresh chat for the next message
-                chat = client.aio.chats.create(
-                    model=MODEL,
-                    config={"system_instruction": SYSTEM_INSTRUCTION}
-                )
+                history = []   # drop the poisoned history, as the old chat reset did
+            print(f"[ws history turns: {len(history) // 2}]")
+
             log_llm_call(
                 source="api_ws",
                 model=MODEL,
                 question=question,
                 prompt=prompt,
-                response="".join(parts),
+                response=response_text,
                 latency_s=time.perf_counter() - start,
                 ttft_s=(first_token_at - start) if first_token_at else None,
                 usage=getattr(last_chunk, "usage_metadata", None),
-                guardrail=None if guardrail_ok else guardrail_reason
+                guardrail=None if guardrail_ok else guardrail_reason,
             )
     except WebSocketDisconnect:
         print("Client disconnected")
