@@ -430,7 +430,8 @@ http://localhost:8000/static/websocket_client.html
 Load simulation (uses the fake LLM, so no API quota; Redis must be running):
 ```
 ulimit -n 4096    # macOS: the default of 256 is too low for 100 simultaneous connections
-FAKE_LLM=1 LANGSMITH_TRACING=false uvicorn rag_chatbot.rag_api:app
+# this example is run B, which used depth 50; the default is now 10 (run D)
+MAX_QUEUE_DEPTH=50 FAKE_LLM=1 LANGSMITH_TRACING=false uvicorn rag_chatbot.rag_api:app
 FAKE_LLM=1 LANGSMITH_TRACING=false rq worker llm --with-scheduler --worker-class rq.SimpleWorker
 python reset_sim.py
 python load_test.py --endpoint jobs --label B_1worker --note "workers=1 depth=50"

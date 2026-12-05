@@ -363,6 +363,7 @@ At k=3, when retrieval found the right chunk the answer was right (9/9 passed th
 | k=8 fresh rerun: 15/15, cost figures | `eval_20261016_163457_k8_fresh.json` | 1,985 prompt / 67 output tokens, 2.36s median. Thinking tokens are only in the call log (`logs/sample_llm_calls.jsonl` has a trimmed sample) |
 | Held-out k=3: retrieval 11/13, answers 13/15 | `eval_20261023_101240_heldout_k3.json` | Fresh, uncached, `--eval-set eval_set_heldout.json`. Includes thinking and total tokens (mean total 1,055) |
 | Held-out k=8: retrieval 13/13, answers 15/15 | `eval_20261024_114824_heldout_k8.json` | Fresh, uncached (mean total 2,251). Run after the decision rule was fixed |
+| Default cap 10: 10 accepted, 90 rejected, no worker | D_default_check_20261204_174645.json | Run after the default changed from 50 to 10 |
 
 To reproduce the corrected score: `python -m rag_chatbot.eval_rag --rescore rag_chatbot/eval_results/eval_20261017_101346_k3_fresh.json`
 
@@ -652,7 +653,7 @@ The job in the burst test that finished at 37.0s sat in `started` for about 23s,
 
 **A new path, not a rewrite of `/output`.** Streaming and queueing conflict: the client's HTTP connection lives in the API process, but the tokens are produced in the worker process. Rather than add pub/sub plumbing, `/output` keeps streaming and `/jobs` is the non-streaming, rate-limited path.
 **Workers cap concurrency, not rate, so the limit is explicit.** `wait_for_slot()` uses a Redis counter per model per 60s window (`ratelimit:<model>:<window>`), shared across all workers. It waits up to 90s, longer than one window, so a job waits for the next window instead of degrading to the backup model straight away. If no slot appears in time it raises a fallback-worthy `TimeoutError`.
-**Backpressure at the API.** If the queue holds `MAX_QUEUE_DEPTH` (default 50, set by env var) jobs, `POST /jobs` returns `503` with `Retry-After`, instead of accepting work that will never finish in a reasonable time. The depth check and the enqueue run inside one asyncio.Lock, because without it concurrent requests all read the same depth before any enqueue landed (section 11). The cap counts waiting jobs only, so a worker that has already taken a job makes it admit cap + 1.
+**Backpressure at the API.** If the queue holds `MAX_QUEUE_DEPTH` (default 10, set by env var) jobs, `POST /jobs` returns `503` with `Retry-After`, instead of accepting work that will never finish in a reasonable time. The depth check and the enqueue run inside one asyncio.Lock, because without it concurrent requests all read the same depth before any enqueue landed (section 11). The cap counts waiting jobs only, so a worker that has already taken a job makes it admit cap + 1.
 **Cache check twice.** Once in the API (a hit never touches the queue) and again in the worker, because an identical job queued earlier may have finished while this one waited.
 **Same reliability rules as `/output`.** Only primary-tier answers are cached, backup answers carry a notice and are never cached, and a stale copy is used only when every tier fails. `FORCE_FAIL` works in the worker for testing.
 **Validate before the client sees it.** Because the answer isn't streamed, `validate_output()` runs on the complete answer before it is returned, and a failing answer is replaced with a safe message. This closes the "first leak still reaches the client" limitation from section 9, for this path only. Confirmed in the results table: the `attack_jobs.py` prompt was flagged by the worker and the client received only the safe message.
@@ -706,13 +707,13 @@ The job in the burst test that finished at 37.0s sat in `started` for about 23s,
 - **Without the queue (A)**, 90 of 100 users got the degraded message, 5 got the primary model and 5 the backup, and the HTTP error rate was 0% because a degraded answer is still a `200`.
 - **With one worker (B)**, 73 of 100 requests were accepted (27 got a `503`), every accepted job got a primary-model answer and the fake raised no 429s. Throughput was 5.2 and 5.4 jobs per minute across two runs, which is the limiter's rate. The cost was latency: median wait 387s in the second run.
 - **With ten workers (C)**, all 100 were accepted and answered, none failed, but 39 ran on the backup model after waiting out a 90s limiter timeout. Total throughput rose to 8.3 jobs per minute, because the backup has its own limiter.
-- **The depth cap was soft under a burst, then fixed.** `MAX_QUEUE_DEPTH` was 50, but 54, 59, 73 and 100 jobs were accepted across four runs. Wrapping the check and the enqueue in one asyncio.Lock fixed it: 100 simultaneous requests with no worker accepted exactly 50 and rejected 50. A final run with the cap at 10 and one worker accepted 11 (the cap plus the job the worker had already taken) and answered all 11 from the primary within 121.5s.
+- **The depth cap was soft under a burst, then fixed.** `MAX_QUEUE_DEPTH` was 50 (the default at the time), but 54, 59, 73 and 100 jobs were accepted across four runs. Wrapping the check and the enqueue in one asyncio.Lock fixed it: 100 simultaneous requests with no worker accepted exactly 50 and rejected 50. A final run with the cap at 10 and one worker accepted 11 (the cap plus the job the worker had already taken) and answered all 11 from the primary within 121.5s.
 
 ### Results
 
 Real answers = primary + backup. Throughput = real answers per minute of wall-clock time.
 
-| | A: `/output`, no queue | B run 1: `/jobs`, 1 worker | B run 2: `/jobs`, 1 worker | C: `/jobs`, 10 workers | D: `/jobs`, 1 worker, cap 10
+| | A: `/output`, no queue | B run 1: `/jobs`, 1 worker, depth 50 | B run 2: `/jobs`, 1 worker, depth 50 | C: `/jobs`, 10 workers, depth 50 | D: `/jobs`, 1 worker
 |---|---|---|---|---|---|
 | Accepted | 100 | 59 | 73 | 100 | 11 |
 | Rejected (`503`) | 0 | 29 | 27 | 0 | 89 |
@@ -971,7 +972,8 @@ python check_rate_limiter.py                                    # offline limite
 
 ```
 Load simulation (section 11). Use `ulimit -n 4096` in every shell that runs the server or the load test, and `LANGSMITH_TRACING=false`:
-FAKE_LLM=1 LANGSMITH_TRACING=false uvicorn rag_chatbot.rag_api:app          # no --reload
+# this example is run B, which used depth 50; the default is now 10 (run D)
+MAX_QUEUE_DEPTH=50 FAKE_LLM=1 LANGSMITH_TRACING=false uvicorn rag_chatbot.rag_api:app
 FAKE_LLM=1 LANGSMITH_TRACING=false rq worker llm --with-scheduler --worker-class rq.SimpleWorker
 python reset_sim.py
 python load_test.py --endpoint output --label A_no_queue --note "no queue"
@@ -979,7 +981,6 @@ python load_test.py --endpoint jobs --label B_1worker --note "workers=1 depth=50
 python load_test.py --endpoint jobs --label C_10workers --note "workers=10 depth=50"
 python -m rag_chatbot.check_fake_llm
 ```
-add MAX_QUEUE_DEPTH=10 before uvicorn for the depth-10 run
 
 ## Files
 

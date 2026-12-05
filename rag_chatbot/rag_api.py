@@ -37,7 +37,7 @@ r = redis.Redis(decode_responses=True)
 # RQ needs a sync connection WITHOUT decode_responses (it stores binary job data).
 rq_conn = SyncRedis()
 task_queue = Queue("llm", connection=rq_conn)
-MAX_QUEUE_DEPTH = int(os.getenv("MAX_QUEUE_DEPTH", "50"))   # override per run, e.g. MAX_QUEUE_DEPTH=10 for the depth-10 load test
+MAX_QUEUE_DEPTH = int(os.getenv("MAX_QUEUE_DEPTH", "10"))   # 5 RPM x 2 min tolerable wait, measured in run D
 enqueue_lock = asyncio.Lock()
 # String path: the API never imports the worker module (which imports this file).
 JOB_FUNC = "rag_chatbot.worker_tasks.answer_question"
