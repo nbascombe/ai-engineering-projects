@@ -363,7 +363,6 @@ At k=3, when retrieval found the right chunk the answer was right (9/9 passed th
 | k=8 fresh rerun: 15/15, cost figures | `eval_20261016_163457_k8_fresh.json` | 1,985 prompt / 67 output tokens, 2.36s median. Thinking tokens are only in the call log (`logs/sample_llm_calls.jsonl` has a trimmed sample) |
 | Held-out k=3: retrieval 11/13, answers 13/15 | `eval_20261023_101240_heldout_k3.json` | Fresh, uncached, `--eval-set eval_set_heldout.json`. Includes thinking and total tokens (mean total 1,055) |
 | Held-out k=8: retrieval 13/13, answers 15/15 | `eval_20261024_114824_heldout_k8.json` | Fresh, uncached (mean total 2,251). Run after the decision rule was fixed |
-| Default cap 10: 10 accepted, 90 rejected, no worker | D_default_check_20261204_174645.json | Run after the default changed from 50 to 10 |
 
 To reproduce the corrected score: `python -m rag_chatbot.eval_rag --rescore rag_chatbot/eval_results/eval_20261017_101346_k3_fresh.json`
 
@@ -713,7 +712,7 @@ The job in the burst test that finished at 37.0s sat in `started` for about 23s,
 
 Real answers = primary + backup. Throughput = real answers per minute of wall-clock time.
 
-| | A: `/output`, no queue | B run 1: `/jobs`, 1 worker, depth 50 | B run 2: `/jobs`, 1 worker, depth 50 | C: `/jobs`, 10 workers, depth 50 | D: `/jobs`, 1 worker
+| | A: `/output`, no queue | B run 1: `/jobs`, 1 worker, depth 50 | B run 2: `/jobs`, 1 worker, depth 50 | C: `/jobs`, 10 workers, depth 50 | D: `/jobs`, 1 worker, depth 10 |
 |---|---|---|---|---|---|
 | Accepted | 100 | 59 | 73 | 100 | 11 |
 | Rejected (`503`) | 0 | 29 | 27 | 0 | 89 |
@@ -781,6 +780,7 @@ Queue depth = rate x tolerable wait, minus one for the in-flight job. At 5 per m
 | C: 61 primary, 39 backup | `C_10workers_20261122_114303.json` | Worker output kept locally in `sim_logs_C/` (git-ignored) |
 | Cap exact at 50: 50 accepted, 50 rejected, no worker | `D_cap_check_20261123_184146.json` | The 54 before the fix came from console output only |
 | Depth 10: 11 accepted, 121.5s | `D_depth10_20261124_081004.json` | One run, fake Gemini |
+| Default cap 10: 10 accepted, 90 rejected, no worker | `D_default_check_20261204_174645.json` | Confirms the default changed from 50 to 10. No worker, so no fake API calls; the 10 accepted jobs timed out at 20s |
 
 ### Validating the harness before trusting it
 
@@ -985,7 +985,7 @@ python -m rag_chatbot.check_fake_llm
 ## Files
 
 - `rag_chatbot.py` - CLI pipeline and chat loop, stateful across a terminal session
-- `rag_api.py` - FastAPI service exposing the same retrieval pipeline over HTTP, stateless per request, with cache-aside caching and the fallback chain on `/output`
+- `rag_api.py` - FastAPI service exposing the same retrieval pipeline over HTTP, stateless per request, with cache-aside caching and the fallback chain on `/output` plus a queued `/jobs` path, and `/ws` with a sliding-window history
 - `documents/2026-rules-of-tennis-english.pdf` - the ITF Rules of Tennis
 - `chroma_db/` - generated on first run, not committed to git
 - `static/websocket_client.html` - minimal HTML/JS test client for the `/ws` endpoint
@@ -1001,3 +1001,11 @@ python -m rag_chatbot.check_fake_llm
 - `worker_tasks.py` - the RQ job: cache check, retrieval, shared rate limiter, model fallback, guardrail, cache write
 - `fake_llm.py` - fake Gemini client for load tests (`FAKE_LLM=1`): enforces a per-model rate limit, counts 429s, seeded latency
 - `check_fake_llm.py` - offline check of the fake (needs Redis, no API calls)
+
+Repo root (run from the repo root):
+- `load_test.py` - fires N simultaneous requests at `/output` or `/jobs`, classifies results by tier, saves a report to `sim_results/`
+- `reset_sim.py` - clears the cache, limiter, fake counters, queue and registries between simulation runs, and archives the call log
+- `post_many.py`, `poll_client.py` - small clients for the queued path (burst of questions, and poll one job)
+- `check_rate_limiter.py` - offline check of `wait_for_slot` (needs Redis, no API calls)
+- `attack_output.py`, `attack_jobs.py` - the format-hijack leak attack against `/output` and `/jobs`
+- `sim_results/` - saved load-test reports for runs A to D (see section 11)

@@ -151,13 +151,13 @@ Same pipeline as Project 4, now reachable by any client over HTTP. The API retri
 
 ### 7. TennisRulesBot WebSocket (`rag_chatbot/rag_api.py` - `/ws`)
 **Problem:** The stateless `/output` endpoint has no conversational memory, and the client waits for the full response rather than seeing tokens progressively.
-**Approach:** Added a `/ws` WebSocket endpoint holding one persistent Gemini chat session per connection, streaming tokens as they generate. Switched to the async Gemini client throughout, since WebSocket handlers in FastAPI must be `async def` and a blocking call inside one stalls every other connected client - not just the caller.
+**Approach:** Added a `/ws` WebSocket endpoint with per-connection conversational memory, streaming tokens as they generate. It started as one persistent Gemini chat session per connection, and was later replaced by a plain question/answer history list with a sliding window (see Project 16).
 **Outcome:** A stateful, streaming chat endpoint verified against a minimal HTML/JS client. Confirmed empirically (two concurrent connections, timed) that the async fix prevents one client's request from blocking another's. Also surfaced a real finding along the way: identical questions with identical retrieved context can produce contradictory LLM conclusions.
 
 **Concepts covered:**
 - WebSocket lifecycle and `async def` requirements in FastAPI
 - Async vs sync SDK clients and event-loop blocking
-- Connection-scoped persistent state vs stateless REST design
+- Connection-scoped conversation state vs stateless REST design
 - Defensive handling of streamed chunks that may carry no text
 - Distinguishing concurrency bugs from LLM non-determinism through controlled testing
 
@@ -330,6 +330,17 @@ Details in `rag_chatbot/README.md`, section 11.
 - Why not to store derivable content (retrieved chunks) in history
 - Measuring an optimisation before and after, and spotting the regression it caused
 - A fix that failed, why it failed, and the one that worked, with its cost
+
+---
+
+## Repository layout
+- `rag_chatbot/` - the main project: RAG pipeline, API, eval harness, fallback chain, worker (see its README)
+- `rag_foundation/` - embeddings and retrieval in isolation
+- `docs/rq-learning-notes.md` - findings from the RQ experiments behind the `/jobs` design
+- `sim_results/` - saved load-simulation reports
+- `load_test.py`, `reset_sim.py`, `post_many.py`, `poll_client.py`, `check_rate_limiter.py` - queue and load-test tooling
+- `attack_output.py`, `attack_jobs.py` - prompt-leak attack scripts for the guardrail tests
+- `requirements.txt` - pinned direct dependencies
 
 ---
 
