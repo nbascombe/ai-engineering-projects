@@ -21,7 +21,8 @@ Config (env vars, read at import):
     FAKE_RPM=5  FAKE_LATENCY_S=3.0  FAKE_TAIL_PROB=0.1  FAKE_TAIL_LATENCY_S=8.0
     FAKE_REJECT_DELAY_S=0.2  FAKE_EMBED_DIM=3072  FAKE_EMBED_DELAY_S=0.4  FAKE_SEED=42
 
-Not faked: /ws chat sessions, token-per-minute limits, real latency tails.
+Not faked: chat sessions (client.aio.chats; /ws no longer uses them), token-per-minute
+limits, real latency tails. /ws has not been run against this fake.
 """
 import asyncio
 import hashlib
