@@ -30,11 +30,10 @@ import os
 import random
 import time
 from types import SimpleNamespace
-
 import redis
 import redis.asyncio as aredis
-
 from rag_chatbot.fallback import InjectedFault
+from rag_chatbot.rag_common import REDIS_URL
 
 RPM_LIMIT = int(os.getenv("FAKE_RPM", "5"))
 LATENCY_S = float(os.getenv("FAKE_LATENCY_S", "3.0"))
@@ -58,14 +57,14 @@ _async = None
 def _sync_redis():
     global _sync
     if _sync is None:
-        _sync = redis.Redis(decode_responses=True)
+        _sync = redis.Redis.from_url(REDIS_URL, decode_responses=True)
     return _sync
 
 
 def _async_redis():
     global _async
     if _async is None:
-        _async = aredis.Redis(decode_responses=True)
+        _async = aredis.Redis.from_url(REDIS_URL, decode_responses=True)
     return _async
 
 

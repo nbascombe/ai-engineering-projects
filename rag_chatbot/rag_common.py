@@ -14,7 +14,10 @@ import os
 import re
 import json
 from datetime import datetime
+from dotenv import load_dotenv
+load_dotenv()
 
+REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 LOG_PATH = os.path.join(BASE_DIR, "logs", "llm_calls.jsonl")
 
@@ -31,6 +34,9 @@ SYSTEM_INSTRUCTION = (
     "You are TennisRulesBot, a helpful tennis rules assistant. Answer questions "
     "using only the context provided. If the answer is not in the context, say so."
 )
+
+LOG_TO_FILE = os.getenv("LOG_TO_FILE", "1") == "1"
+LOG_TO_STDOUT = os.getenv("LOG_TO_STDOUT", "0") == "1"
 
 
 def squash(s):
@@ -70,7 +76,6 @@ def log_llm_call(source, model, question, prompt, response, latency_s,
     reason (for example "contains a sentence of the system instruction").
     """
     try:
-        os.makedirs(os.path.dirname(LOG_PATH), exist_ok=True)
         record = {
             "ts": datetime.now().isoformat(timespec="seconds"),
             "source": source,
@@ -84,8 +89,15 @@ def log_llm_call(source, model, question, prompt, response, latency_s,
             "ttft_s": round(ttft_s, 3) if ttft_s is not None else None,
             **usage_dict(usage),
         }
-        with open(LOG_PATH, "a", encoding="utf-8") as f:
-            f.write(json.dumps(record, ensure_ascii=False) + "\n")
+        if LOG_TO_FILE:
+            os.makedirs(os.path.dirname(LOG_PATH), exist_ok=True)
+            with open(LOG_PATH, "a", encoding="utf-8") as f:
+                f.write(json.dumps(record, ensure_ascii=False) + "\n")
+        if LOG_TO_STDOUT:
+            slim = {k: v for k, v in record.items() if k not in ("prompt", "response")}
+            slim["prompt_chars"] = len(prompt) if prompt else None
+            slim["response_chars"] = len(response) if response else None
+            print(json.dumps(slim, ensure_ascii=False), flush=True)
     except Exception as e:
         print(f"[log_llm_call failed: {e}]")
 

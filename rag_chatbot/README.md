@@ -915,6 +915,22 @@ Why history stores questions instead of prompts, why a sliding window, why merge
 
 ---
 
+## 13. Preparing for a public deployment
+
+**Problem:** The API assumed localhost Redis, built its index at startup, logged to local files and had no protection against abuse. On a public URL, anyone could use up the free-tier quota (about 20 Gemini calls a day) in minutes.
+**Approach:** Moved Redis and the other settings to environment variables, added `build_index.py` plus an `ALLOW_INDEX_BUILD` guard, and added a per-IP rate limit, a daily cap on cache-missed questions, a question length limit, a WebSocket origin allow-list, and switches for `/jobs` and `/docs`. Each setting is documented in the configuration table above.
+**Outcome:** Tested one by one against the fake LLM on a separate Redis database: rate limit `200 200 200 429 429`, daily cap answered two then refused the third while cache hits stayed free, a 600-character question gave 422 on HTTP and a message on `/ws`, a wrong or missing origin got 403, a missing index failed fast with a clear message, `/jobs` returned 404 when switched off, and stdout logging wrote one compact line and no file. The tests also found two stale zero-argument Redis clients that silently overrode the new configuration.
+
+### Limitations
+- The limits are fixed-window counters keyed on client IP. `X-Forwarded-For` handling assumes the platform appends the real address last, which is not yet confirmed on the deployment platform.
+- The daily cap is a global budget guard, not a fairness mechanism: one user can use all of it.
+- The origin check only stops other websites' pages in a browser; scripts can fake the header, so the rate limit does the real work.
+- The 422 validation response echoes the submitted text, so a request body size limit is still needed at the proxy.
+- `/jobs` is intentionally off in the public demo; its evidence is the load simulation (section 11).
+- Logged question text may contain personal data. `LOG_TO_STDOUT` omits prompts and responses but not questions.
+
+---
+
 ## Prerequisites
 
 - A Google Gemini API key - get one at aistudio.google.com
@@ -981,7 +997,8 @@ python check_rate_limiter.py                                    # offline limite
 Load simulation (section 11). Use `ulimit -n 4096` in every shell that runs the server or the load test, and `LANGSMITH_TRACING=false`:
 ```
 # this example is run B, which used depth 50; the default is now 10 (run D)
-MAX_QUEUE_DEPTH=50 FAKE_LLM=1 LANGSMITH_TRACING=false uvicorn rag_chatbot.rag_api:app
+# RATE_LIMIT_PER_MIN=0 DAILY_LLM_CAP=0 switch off the per-IP and daily limits, otherwise the burst is throttled
+MAX_QUEUE_DEPTH=50 RATE_LIMIT_PER_MIN=0 DAILY_LLM_CAP=0 FAKE_LLM=1 LANGSMITH_TRACING=false uvicorn rag_chatbot.rag_api:app
 FAKE_LLM=1 LANGSMITH_TRACING=false rq worker llm --with-scheduler --worker-class rq.SimpleWorker
 python reset_sim.py
 python load_test.py --endpoint output --label A_no_queue --note "no queue"
@@ -989,6 +1006,26 @@ python load_test.py --endpoint jobs --label B_1worker --note "workers=1 depth=50
 python load_test.py --endpoint jobs --label C_10workers --note "workers=10 depth=50"
 python -m rag_chatbot.check_fake_llm
 ```
+
+### Configuration (environment variables)
+
+All optional. Defaults keep local behaviour the same, except the two limits, which are on by default.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `REDIS_URL` | `redis://localhost:6379/0` | Redis for the cache, limiter and queue. Use `rediss://` for hosted Redis |
+| `ALLOW_INDEX_BUILD` | `1` | `0` makes startup fail if the Chroma index is missing, instead of embedding the PDF at runtime. Build ahead of time with `python -m rag_chatbot.build_index` |
+| `RATE_LIMIT_PER_MIN` | `10` | Requests per IP per minute on `/output` and `/ws` (`0` = off) |
+| `DAILY_LLM_CAP` | `200` | Cache-missed questions per day across all users (`0` = off). Cache hits are free |
+| `MAX_QUESTION_CHARS` | `500` | Maximum question length on HTTP and WebSocket |
+| `ALLOWED_ORIGINS` | empty (any) | Comma-separated origins allowed to open `/ws`. When set, clients sending no Origin header are refused too |
+| `JOBS_ENABLED` | `1` | `0` returns 404 on `/jobs` and `/jobs/{id}` |
+| `ENABLE_DOCS` | `1` | `0` hides `/docs` and `/openapi.json` |
+| `LOG_TO_FILE` / `LOG_TO_STDOUT` | `1` / `0` | Where call logs go. Stdout lines omit prompt and response bodies but include the question text |
+| `FAKE_LLM`, `FORCE_FAIL` | unset | Testing only. Never set in production |
+
+The server prints its active settings on startup (`[config] ...`).
+
 
 ## Files
 
@@ -1010,6 +1047,7 @@ python -m rag_chatbot.check_fake_llm
 - `fake_llm.py` - fake Gemini client for load tests (`FAKE_LLM=1`): enforces a per-model rate limit, counts 429s, seeded latency
 - `check_fake_llm.py` - offline check of the fake (needs Redis, no API calls)
 - ../docs/adr/ - architecture decision records for the decisions above.
+- `build_index.py` - builds the Chroma index ahead of time (`python -m rag_chatbot.build_index`), so a deployed API never embeds the PDF at runtime
 
 Repo root (run from the repo root):
 - `load_test.py` - fires N simultaneous requests at `/output` or `/jobs`, classifies results by tier, saves a report to `sim_results/`

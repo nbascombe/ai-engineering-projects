@@ -118,7 +118,7 @@ requests are handled on a single thread without blocking - no thread-per-request
 ### 6. TennisRulesBot API (`rag_chatbot/rag_api.py`)
 **Problem:** The RAG chatbot from Project 4 only runs as a CLI script usable by one person, in one terminal, at a time. It can't be called by a frontend, another service, or anything outside that terminal session.
 **Approach:** Wrapped the same RAG pipeline as a FastAPI service. The ChromaDB collection is built once at startup via a `lifespan` context manager and shared through `app.state`. Pydantic validation strips and rejects empty or whitespace-only input. Unlike the CLI's persistent chat session, each request is answered statelessly, so no history is shared across callers. `/output` streams its answer and is async end to end (async embedding, the Chroma query via `asyncio.to_thread`, `client.aio` streaming). On top sits Redis cache-aside caching: repeat questions skip embedding, retrieval and generation, and cache writes are background tasks held in a set until they finish. Empty responses are never cached.
-**Outcome:** A running HTTP service returning grounded answers and refusing out-of-scope questions, testable via Swagger UI. A deliberately ambiguous follow-up ("is that the same in doubles?") confirmed that no history carries over between requests, as expected for a stateless design. A cache hit takes about 0.05s against about 3s for a miss (~64x, N=10, mean). Two simultaneous uncached requests finished in 1.87s and 2.74s, so they overlap rather than queue (one manual run, no sync baseline). Details: `rag_chatbot/README.md` sections 2 and 4.
+**Outcome:** A running HTTP service returning grounded answers and refusing out-of-scope questions, testable via Swagger UI. A deliberately ambiguous follow-up ("is that the same in doubles?") confirmed that no history carries over between requests, as expected for a stateless design. A cache hit takes about 0.05s against about 3s for a miss (~64x, N=10, mean). Two simultaneous uncached requests finished in 1.87s and 2.74s, so they overlap rather than queue (one manual run, no sync baseline). Details: `rag_chatbot/README.md` sections 2 and 4. The API reads its Redis URL and limits from environment variables, with a per-IP rate limit, a daily cap and a question length limit, so it can run on a public URL (`rag_chatbot/README.md` section 13).
 
 **Concepts covered:**
 - Wrapping an existing RAG pipeline as a FastAPI service
@@ -311,7 +311,7 @@ Details in `rag_chatbot/README.md`, section 11.
 - `rag_chatbot/rag_common.py` `validate_output` - output guardrail for leaks and backup-model quirks (Project 13, ADR 0004)
 - `rag_chatbot/worker_tasks.py` + `/jobs` - queued, rate-limited LLM calls via RQ (Project 14, ADR 0005)
 - `fake_llm.py` + `load_test.py` - 100-user load simulation against a fake Gemini that enforces the real limit (Project 15)
-
+- `rag_chatbot/rag_api.py` config and limits - environment-based settings, per-IP rate limit, daily cap, question length and origin checks, and a prebuilt index, so the API can run on a public URL (`rag_chatbot/README.md` section 13)
 ---
 
 ## Tech Stack
@@ -348,7 +348,7 @@ source venv/bin/activate
 pip install -r requirements.txt
 ```
 
-4. Install and start Redis (required for the API's cache): `brew install redis && brew services start redis`, or `docker run -p 6379:6379 redis`
+4. Install and start Redis (required for the API's cache): `brew install redis && brew services start redis`, or `docker run -p 6379:6379 redis`. Optional settings are read from environment variables (see the configuration table in `rag_chatbot/README.md`), e.g. `REDIS_URL` for a hosted Redis. The defaults work for local development.
 
 5. Create a Google Gemini API key - get one at aistudio.google.com
 

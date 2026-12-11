@@ -5,7 +5,7 @@ from dotenv import load_dotenv
 from langchain_community.document_loaders import PyPDFLoader
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 import time
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Response
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Response, Request
 from pydantic import BaseModel, Field, field_validator
 from contextlib import asynccontextmanager
 from fastapi.responses import StreamingResponse
@@ -14,7 +14,7 @@ import redis.asyncio as redis
 import asyncio
 import hashlib
 from langsmith import wrappers, traceable
-from rag_chatbot.rag_common import MODEL, SYSTEM_INSTRUCTION, K, STALE_TTL_S, log_llm_call, validate_output
+from rag_chatbot.rag_common import MODEL, SYSTEM_INSTRUCTION, K, STALE_TTL_S, REDIS_URL, log_llm_call, validate_output
 from rag_chatbot.fallback import stream_with_fallback
 from redis import Redis as SyncRedis
 from rq import Queue, Retry
@@ -32,10 +32,20 @@ if os.getenv("FAKE_LLM") == "1":
 else:
     client = wrappers.wrap_gemini(genai.Client(api_key=os.getenv("GOOGLE_API_KEY")))
 
-r = redis.Redis(decode_responses=True)
+RATE_LIMIT_PER_MIN = int(os.getenv("RATE_LIMIT_PER_MIN", "10"))   # per IP, 0 = off
+DAILY_LLM_CAP = int(os.getenv("DAILY_LLM_CAP", "200"))            # questions/day, 0 = off
+MAX_QUESTION_CHARS = int(os.getenv("MAX_QUESTION_CHARS", "500"))
+ALLOWED_ORIGINS = {o.strip() for o in os.getenv("ALLOWED_ORIGINS", "").split(",") if o.strip()}
+JOBS_ENABLED = os.getenv("JOBS_ENABLED", "1") == "1"
+ENABLE_DOCS = os.getenv("ENABLE_DOCS", "1") == "1"
+
+RATE_LIMIT_MESSAGE = "Too many requests. Please wait a minute and try again."
+DAILY_LIMIT_MESSAGE = "The demo has reached its daily limit. Please try again tomorrow."
+
+r = redis.Redis.from_url(REDIS_URL, decode_responses=True)
 
 # RQ needs a sync connection WITHOUT decode_responses (it stores binary job data).
-rq_conn = SyncRedis()
+rq_conn = SyncRedis.from_url(REDIS_URL)
 task_queue = Queue("llm", connection=rq_conn)
 MAX_QUEUE_DEPTH = int(os.getenv("MAX_QUEUE_DEPTH", "10"))   # 5 RPM x 2 min tolerable wait, measured in run D
 enqueue_lock = asyncio.Lock()
@@ -70,21 +80,42 @@ DEGRADED_MESSAGE = ("The service is temporarily degraded and I can't answer this
 background_tasks = set()
 
 
+def load_and_chunk_pdf():
+    loader = PyPDFLoader(os.path.join(BASE_DIR, "documents", "2026-rules-of-tennis-english.pdf"))
+    docs = loader.load()[6:]
+    return chunk_document(docs)
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    kw = r.connection_pool.connection_kwargs
+    print(
+        f"[config] redis={kw.get('host')}:{kw.get('port')}/{kw.get('db')} "
+        f"rate_limit={RATE_LIMIT_PER_MIN} daily_cap={DAILY_LLM_CAP} "
+        f"jobs={JOBS_ENABLED} fake_llm={os.getenv('FAKE_LLM')}",
+        flush=True,
+    )
     chromadb_client = chromadb.PersistentClient(path=os.path.join(BASE_DIR, "chroma_db"))
-    loader = PyPDFLoader(os.path.join(BASE_DIR, "documents", "2026-rules-of-tennis-english.pdf"))
-    docs = loader.load()
-    docs = docs[6:]
-    chunks = chunk_document(docs)
-    app.state.collection = load_or_build_collection(chromadb_client, chunks)
+    try:
+        app.state.collection = chromadb_client.get_collection("tennis_rules")
+        print("Loaded existing collection\n")
+    except Exception:
+        if os.getenv("ALLOW_INDEX_BUILD", "1") != "1":
+            raise RuntimeError(
+                "Index missing and ALLOW_INDEX_BUILD is off. "
+                "Run: python -m rag_chatbot.build_index"
+            )
+        app.state.collection = load_or_build_collection(chromadb_client, load_and_chunk_pdf())
     yield
-    # Let any in-flight cache writes finish, then release resources
     if background_tasks:
         await asyncio.gather(*background_tasks, return_exceptions=True)
     app.state.collection = None
 
-app = FastAPI(lifespan=lifespan)
+app = FastAPI(
+    lifespan=lifespan,
+    docs_url="/docs" if ENABLE_DOCS else None,
+    redoc_url=None,
+    openapi_url="/openapi.json" if ENABLE_DOCS else None,
+)
 
 # Now reachable via http://localhost:8000/static/websocket_client.html
 app.mount("/static", StaticFiles(directory=os.path.join(BASE_DIR, "static")), name="static")
@@ -203,6 +234,9 @@ async def generate_tokens(question):
     if cache_response:
         yield cache_response
         return
+    if not await within_daily_cap():
+        yield DAILY_LIMIT_MESSAGE
+        return
     request_start = time.perf_counter()   # whole request, used by the stale/degraded log
 
     # Retrieval uses the same Gemini API, so an outage can take it down too.
@@ -286,7 +320,7 @@ async def health():
     return {"status": "ok"}
 
 class Question(BaseModel):
-    content: str = Field(min_length=1)
+    content: str = Field(min_length=1, max_length=MAX_QUESTION_CHARS)
 
     @field_validator("content")
     @classmethod
@@ -298,11 +332,10 @@ class Question(BaseModel):
 
 # HTTP chunked streaming
 @app.post("/output", response_class=StreamingResponse)
-async def content_output(question: Question):
-    return StreamingResponse(
-        generate_tokens(question),
-        media_type="text/plain"
-    )
+async def content_output(question: Question, request: Request):
+    if not await within_ip_limit(client_ip(request)):
+        raise HTTPException(status_code=429, detail=RATE_LIMIT_MESSAGE, headers={"Retry-After": "60"})
+    return StreamingResponse(generate_tokens(question), media_type="text/plain")
 
 MAX_HISTORY_TURNS = 10   # question/answer pairs kept per connection
 
@@ -312,15 +345,27 @@ def _turn(role, text):
 # Websocket streaming
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
+    origin = websocket.headers.get("origin")
+    if ALLOWED_ORIGINS and origin not in ALLOWED_ORIGINS:
+        await websocket.close(code=1008)
+        return
     await websocket.accept()
-
-    # Question/answer pairs only. Retrieved context is NOT stored here:
-    # it is rebuilt for each question and sent for the current turn only.
+    ip = client_ip(websocket)
     history = []
-
     try:
         while True:
-            question = await websocket.receive_text()
+            question = (await websocket.receive_text()).strip()
+            if not question:
+                continue
+            if len(question) > MAX_QUESTION_CHARS:
+                await websocket.send_text(f"Question too long (max {MAX_QUESTION_CHARS} characters).")
+                continue
+            if not await within_ip_limit(ip):
+                await websocket.send_text(RATE_LIMIT_MESSAGE)
+                continue
+            if not await within_daily_cap():
+                await websocket.send_text(DAILY_LIMIT_MESSAGE)
+                continue
             if history:
                 previous_question = history[-2].parts[0].text
                 current_chunks = await find_relevant_chunks_async(question, app.state.collection, K)
@@ -378,6 +423,8 @@ async def websocket_endpoint(websocket: WebSocket):
 # every call goes through asyncio.to_thread to keep the event loop free.
 @app.post("/jobs", status_code=202)
 async def create_job(question: Question, response: Response):
+    if not JOBS_ENABLED:
+        raise HTTPException(status_code=404, detail="Not found")
     cached = await r.get(make_cache_key(question.content))
     if cached:                               # cache hits never touch the queue
         response.status_code = 200
@@ -398,6 +445,8 @@ async def create_job(question: Question, response: Response):
 
 @app.get("/jobs/{job_id}")
 async def get_job(job_id: str):
+    if not JOBS_ENABLED:
+        raise HTTPException(status_code=404, detail="Not found")
     try:
         job = await asyncio.to_thread(Job.fetch, job_id, connection=rq_conn)
     except NoSuchJobError:
@@ -413,3 +462,27 @@ async def get_job(job_id: str):
     elif status == "queued":
         body["position"] = await asyncio.to_thread(job.get_position)
     return body
+
+def client_ip(conn):          # works for Request and WebSocket
+    forwarded = conn.headers.get("x-forwarded-for")
+    if forwarded:
+        return forwarded.split(",")[-1].strip()   # last entry is the one the platform appends
+    return conn.client.host if conn.client else "unknown"
+
+async def within_ip_limit(ip):
+    if RATE_LIMIT_PER_MIN <= 0:
+        return True
+    key = f"limit:ip:{ip}:{int(time.time() // 60)}"
+    n = await r.incr(key)
+    if n == 1:
+        await r.expire(key, 120)
+    return n <= RATE_LIMIT_PER_MIN
+
+async def within_daily_cap():
+    if DAILY_LLM_CAP <= 0:
+        return True
+    key = f"limit:daily:{time.strftime('%Y-%m-%d', time.gmtime())}"
+    n = await r.incr(key)
+    if n == 1:
+        await r.expire(key, 172800)
+    return n <= DAILY_LLM_CAP

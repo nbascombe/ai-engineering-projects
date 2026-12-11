@@ -7,22 +7,20 @@ Run the worker from the repo root:
 """
 import os
 import time
-
 import chromadb
 from redis import Redis
-
 from rag_chatbot.rag_api import (
     BASE_DIR, FALLBACK_NOTICE, STALE_NOTICE, build_prompt, client,
     find_relevant_chunks, make_cache_key, make_stale_key,
 )
 from rag_chatbot.rag_common import (
-    FALLBACK_CHAIN, K, STALE_TTL_S, SYSTEM_INSTRUCTION, log_llm_call, validate_output,
+    FALLBACK_CHAIN, K, STALE_TTL_S, SYSTEM_INSTRUCTION, log_llm_call, validate_output, REDIS_URL
 )
 from rag_chatbot.fallback import _forced_fault, is_fallback_worthy
 
 # Text connection for the app's cache and the rate limiter. This is NOT the RQ
 # connection (RQ's must not use decode_responses=True).
-cache = Redis(decode_responses=True)
+cache = Redis.from_url(REDIS_URL, decode_responses=True)
 
 GEMINI_RPM = int(os.getenv("GEMINI_RPM", "5"))
 GUARDRAIL_MESSAGE = "Sorry, I can't help with that request."

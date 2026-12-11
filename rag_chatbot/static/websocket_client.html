@@ -12,7 +12,8 @@
         <ul id='messages'>
         </ul>
         <script>
-            var ws = new WebSocket("ws://localhost:8000/ws");
+            var proto = location.protocol === "https:" ? "wss://" : "ws://";
+            var ws = new WebSocket(proto + location.host + "/ws");
             var currentResponseEl = null;
 
             ws.onmessage = function(event) {
