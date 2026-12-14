@@ -1,0 +1,49 @@
+# Run the whole stack locally: docker compose up
+# No API key needed with FAKE_LLM=1 (answers are simulated):
+#   FAKE_LLM=1 docker compose up
+# Compose reads .env in this folder for ${...} values, so a real key there is used when FAKE_LLM is unset.
+
+x-app-env: &app-env
+  REDIS_URL: redis://redis:6379/0
+  GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
+  FAKE_LLM: ${FAKE_LLM:-}
+  FORCE_FAIL: ${FORCE_FAIL:-}
+  GEMINI_RPM: ${GEMINI_RPM:-5}
+  RATE_LIMIT_PER_MIN: ${RATE_LIMIT_PER_MIN:-10}
+  DAILY_LLM_CAP: ${DAILY_LLM_CAP:-200}
+  MAX_QUEUE_DEPTH: ${MAX_QUEUE_DEPTH:-10}
+
+services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"   # published so load_test.py on the host can read the fake counters
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build: .
+    image: tennisbot
+    environment:
+      <<: *app-env
+      JOBS_ENABLED: "1"   # compose only; the deployed service keeps /jobs off
+    ports:
+      - "8000:8000"
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  worker:
+    image: tennisbot
+    # Default (forking) worker: the fork crash that needed SimpleWorker is macOS-only.
+    command: rq worker llm --url redis://redis:6379/0 --with-scheduler
+    environment:
+      <<: *app-env
+    depends_on:
+      redis:
+        condition: service_healthy
+      api:
+        condition: service_started   # ensures the image is built before the worker starts

@@ -925,7 +925,8 @@ Why history stores questions instead of prompts, why a sliding window, why merge
 - The limits are fixed-window counters keyed on client IP. `X-Forwarded-For` handling assumes the platform appends the real address last, which is not yet confirmed on the deployment platform.
 - The daily cap is a global budget guard, not a fairness mechanism: one user can use all of it.
 - The origin check only stops other websites' pages in a browser; scripts can fake the header, so the rate limit does the real work.
-- The 422 validation response echoes the submitted text, so a request body size limit is still needed at the proxy.
+- The 422 validation response echoes the submitted text. A middleware now rejects POSTs whose `Content-Length` is over `MAX_BODY_BYTES` (8 KB) with `413`. It does not catch chunked uploads that send no `Content-Length`, so a proxy-level limit is still worth adding.
+- In Docker the worker runs as the default (forking) `rq worker`. `SimpleWorker` is only needed on macOS, where the forking worker crashed; the crash is macOS-specific and does not occur in Linux containers.
 - `/jobs` is intentionally off in the public demo; its evidence is the load simulation (section 11).
 - Logged question text may contain personal data. `LOG_TO_STDOUT` omits prompts and responses but not questions.
 
@@ -946,6 +947,22 @@ LANGSMITH_ENDPOINT=https://eu.api.smith.langchain.com
 ```
 
 ## How to run
+
+### Run with Docker (whole stack, one command)
+
+From the repo root, with Docker Desktop running:
+```
+FAKE_LLM=1 docker compose up --build
+```
+Then open http://localhost:8000/static/websocket_client.html, or `curl http://localhost:8000/health`.
+
+**With `FAKE_LLM=1`, answers are simulated:** retrieval runs against the real committed index, but the text comes from a fake client and makes no API calls. No API key is needed. To get real Gemini answers, put `GOOGLE_API_KEY` in `.env` (see `.env.example`) and run `docker compose up --build` without `FAKE_LLM`. Compose reads `.env` itself, and the file is never copied into the image.
+
+The stack has three services: `redis` (published on 6379 so `load_test.py` can read the fake counters), `api` (port 8000, `/jobs` switched on) and `worker`. Stop and remove everything with `docker compose down -v`. If a local Redis is already using port 6379, stop it first (`brew services stop redis`).
+
+**Building for Cloud Run (Part 3):** build with `docker build --platform linux/amd64 -t tennisbot .`. Apple Silicon Macs build `arm64` images by default, and Cloud Run runs `amd64`.
+
+### Run without Docker
 
 From the repo root:
 
@@ -1018,6 +1035,7 @@ All optional. Defaults keep local behaviour the same, except the two limits, whi
 | `RATE_LIMIT_PER_MIN` | `10` | Requests per IP per minute on `/output` and `/ws` (`0` = off) |
 | `DAILY_LLM_CAP` | `200` | Cache-missed questions per day across all users (`0` = off). Cache hits are free |
 | `MAX_QUESTION_CHARS` | `500` | Maximum question length on HTTP and WebSocket |
+| `MAX_BODY_BYTES` | `8192` | POST requests whose `Content-Length` is larger get `413` before the body is read |
 | `ALLOWED_ORIGINS` | empty (any) | Comma-separated origins allowed to open `/ws`. When set, clients sending no Origin header are refused too |
 | `JOBS_ENABLED` | `1` | `0` returns 404 on `/jobs` and `/jobs/{id}` |
 | `ENABLE_DOCS` | `1` | `0` hides `/docs` and `/openapi.json` |
@@ -1032,7 +1050,8 @@ The server prints its active settings on startup (`[config] ...`).
 - `rag_chatbot.py` - CLI pipeline and chat loop, stateful across a terminal session
 - `rag_api.py` - FastAPI service exposing the same retrieval pipeline over HTTP, stateless per request, with cache-aside caching and the fallback chain on `/output` plus a queued `/jobs` path, and `/ws` with a sliding-window history
 - `documents/2026-rules-of-tennis-english.pdf` - the ITF Rules of Tennis
-- `chroma_db/` - generated on first run, not committed to git
+- `chroma_db/` - the prebuilt Chroma index (86 chunks), committed so the image and the evals use the same index. Rebuild with `python -m rag_chatbot.build_index`, re-commit it and bump `CACHE_VERSION` when the PDF or chunking changes
+- `../Dockerfile`, `../docker-compose.yml`, `../.dockerignore`, `../.env.example` - container image, the local three-service stack, and a template for every environment variable
 - `static/websocket_client.html` - minimal HTML/JS test client for the `/ws` endpoint
 - `eval_rag.py` - eval harness: scores retrieval and generation separately, with an answer cache, call budget and `--rescore`
 - `eval_set.json` - the 15 dev eval questions with expected phrases and keyword checks
