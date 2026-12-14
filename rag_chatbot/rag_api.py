@@ -8,7 +8,7 @@ import time
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Response, Request
 from pydantic import BaseModel, Field, field_validator
 from contextlib import asynccontextmanager
-from fastapi.responses import StreamingResponse
+from fastapi.responses import StreamingResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 import redis.asyncio as redis
 import asyncio
@@ -35,6 +35,7 @@ else:
 RATE_LIMIT_PER_MIN = int(os.getenv("RATE_LIMIT_PER_MIN", "10"))   # per IP, 0 = off
 DAILY_LLM_CAP = int(os.getenv("DAILY_LLM_CAP", "200"))            # questions/day, 0 = off
 MAX_QUESTION_CHARS = int(os.getenv("MAX_QUESTION_CHARS", "500"))
+MAX_BODY_BYTES = int(os.getenv("MAX_BODY_BYTES", "8192"))   # POST bodies over this get 413
 ALLOWED_ORIGINS = {o.strip() for o in os.getenv("ALLOWED_ORIGINS", "").split(",") if o.strip()}
 JOBS_ENABLED = os.getenv("JOBS_ENABLED", "1") == "1"
 ENABLE_DOCS = os.getenv("ENABLE_DOCS", "1") == "1"
@@ -90,7 +91,7 @@ async def lifespan(app: FastAPI):
     kw = r.connection_pool.connection_kwargs
     print(
         f"[config] redis={kw.get('host')}:{kw.get('port')}/{kw.get('db')} "
-        f"rate_limit={RATE_LIMIT_PER_MIN} daily_cap={DAILY_LLM_CAP} "
+        f"rate_limit={RATE_LIMIT_PER_MIN} daily_cap={DAILY_LLM_CAP} max_body={MAX_BODY_BYTES} "
         f"jobs={JOBS_ENABLED} fake_llm={os.getenv('FAKE_LLM')}",
         flush=True,
     )
@@ -116,6 +117,17 @@ app = FastAPI(
     redoc_url=None,
     openapi_url="/openapi.json" if ENABLE_DOCS else None,
 )
+
+# Reject oversized POSTs before the body is read. FastAPI's 422 echoes the
+# submitted text back, so a huge body would be reflected in full otherwise.
+# Limitation: chunked uploads with no Content-Length header are not caught here.
+@app.middleware("http")
+async def limit_body_size(request: Request, call_next):
+    if request.method == "POST":
+        length = request.headers.get("content-length")
+        if length is not None and (not length.isdigit() or int(length) > MAX_BODY_BYTES):
+            return JSONResponse({"detail": "Request body too large."}, status_code=413)
+    return await call_next(request)
 
 # Now reachable via http://localhost:8000/static/websocket_client.html
 app.mount("/static", StaticFiles(directory=os.path.join(BASE_DIR, "static")), name="static")

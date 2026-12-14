@@ -1,0 +1,125 @@
+# Part 2 container tests, run on GitHub's Linux runners (Docker can't run locally).
+# FAKE_LLM=1 only: no secrets, no real Gemini calls, answers are simulated.
+name: "rag_chatbot: docker build and test"
+
+on:
+  push:
+    branches: [rag-chatbot/docker]
+  pull_request:
+    paths:
+      - "rag_chatbot/**"
+      - "Dockerfile"
+      - "docker-compose.yml"
+      - ".dockerignore"
+      - ".github/workflows/rag-chatbot-docker.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  docker-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Read by docker-compose.yml. Limits off so the load test burst isn't throttled.
+      COMPOSE_PROJECT_NAME: rag-chatbot   # fixed, so the cleanup check can filter on it
+      FAKE_LLM: "1"
+      RATE_LIMIT_PER_MIN: "0"
+      DAILY_LLM_CAP: "0"
+      BASE: http://localhost:8000
+    defaults:
+      run:
+        shell: bash   # -eo pipefail: any failing command fails the step
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build image
+        run: |
+          start=$(date +%s)
+          docker compose build
+          echo "build took $(( $(date +%s) - start ))s"
+          docker image ls tennisbot --format 'image size: {{.Size}}'
+
+      - name: Container is not root and has no key in its environment
+        run: |
+          user=$(docker run --rm tennisbot whoami)
+          echo "whoami: $user"
+          test "$user" != "root"
+          # GPG_KEY comes from the python base image: the public fingerprint of the
+          # Python release signing key, not a secret. Anything else matching fails.
+          if docker run --rm tennisbot env | grep -iE 'key|token|secret|password' | grep -v '^GPG_KEY='; then
+            echo "::error::secret-like variable found in the image environment"; exit 1
+          fi
+          echo "no secret-like variables in the image environment (GPG_KEY allowed)"
+
+      - name: Start the stack and wait for /health
+        run: |
+          start=$(date +%s)
+          docker compose up -d
+          for i in $(seq 1 60); do
+            if curl -fsS "$BASE/health"; then
+              echo; echo "healthy after $(( $(date +%s) - start ))s"; break
+            fi
+            sleep 2
+          done
+          curl -fsS "$BASE/health" > /dev/null
+          docker compose logs api | grep '\[config\]'
+
+      - name: /output, then the same question again (cache hit)
+        run: |
+          q='{"content": "What is a tiebreak?"}'
+          t1=$(curl -fsS -o out1.txt -w '%{time_total}' -X POST "$BASE/output" -H 'Content-Type: application/json' -d "$q")
+          echo "first call: ${t1}s"; cat out1.txt; echo
+          sleep 2   # the cache write runs in the background after the stream ends
+          keys=$(docker compose exec -T redis redis-cli --scan --pattern 'rag:v*what is a tiebreak*')
+          echo "cache keys: $keys"
+          test -n "$keys"
+          t2=$(curl -fsS -o out2.txt -w '%{time_total}' -X POST "$BASE/output" -H 'Content-Type: application/json' -d "$q")
+          echo "repeat call: ${t2}s"; cat out2.txt; echo
+          cmp out1.txt out2.txt && echo "repeat answer matches the cached one"
+
+      - name: POST over 8 KB returns 413
+        run: |
+          python3 -c 'import json; print(json.dumps({"content": "x" * 10000}))' > big.json
+          code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$BASE/output" -H 'Content-Type: application/json' --data-binary @big.json)
+          echo "status: $code"
+          test "$code" = "413"
+
+      - name: /jobs is processed by the worker
+        run: |
+          resp=$(curl -fsS -X POST "$BASE/jobs" -H 'Content-Type: application/json' -d '{"content": "How long is the warm-up? (ci jobs test)"}')
+          echo "$resp"
+          id=$(echo "$resp" | python3 -c 'import json,sys; print(json.load(sys.stdin)["job_id"])')
+          for i in $(seq 1 60); do
+            body=$(curl -fsS "$BASE/jobs/$id")
+            status=$(echo "$body" | python3 -c 'import json,sys; print(json.load(sys.stdin)["status"])')
+            echo "poll $i: $status"
+            if [ "$status" = "finished" ]; then echo "$body"; exit 0; fi
+            if [ "$status" = "failed" ]; then echo "$body"; exit 1; fi
+            sleep 2
+          done
+          echo "::error::job did not finish within 120s"; exit 1
+
+      - name: Load test against the stack
+        run: |
+          pip install --quiet requests redis
+          python load_test.py --endpoint jobs -n 20 --label ci_jobs --note "compose, fake llm" --no-align --timeout 300 | tee load.txt
+          errors=$(grep -E '^errors ' load.txt | awk '{print $2}')
+          test "$errors" = "0"
+
+      - name: Logs on failure
+        if: failure()
+        run: |
+          docker compose logs api
+          docker compose logs worker
+
+      - name: docker compose down -v
+        if: always()
+        run: |
+          docker compose down -v
+          filter="label=com.docker.compose.project=$COMPOSE_PROJECT_NAME"
+          left=$(docker ps -aq --filter "$filter"; docker volume ls -q --filter "$filter")
+          echo "left behind by $COMPOSE_PROJECT_NAME: ${left:-nothing}"
+          test -z "$left"
