@@ -312,6 +312,7 @@ Details in `rag_chatbot/README.md`, section 11.
 - `rag_chatbot/worker_tasks.py` + `/jobs` - queued, rate-limited LLM calls via RQ (Project 14, ADR 0005)
 - `fake_llm.py` + `load_test.py` - 100-user load simulation against a fake Gemini that enforces the real limit (Project 15)
 - `rag_chatbot/rag_api.py` config and limits - environment-based settings, per-IP rate limit, daily cap, question length and origin checks, and a prebuilt index, so the API can run on a public URL (`rag_chatbot/README.md` section 13)
+- `Dockerfile` + `docker-compose.yml` + `.github/workflows/rag-chatbot-docker.yml` - the API, worker and Redis as one compose stack (non-root image, committed index, 8 KB body limit), built and tested in GitHub Actions with the fake LLM (`rag_chatbot/README.md`, "Run with Docker")
 ---
 
 ## Tech Stack
@@ -327,6 +328,8 @@ Details in `rag_chatbot/README.md`, section 11.
 - Open-Meteo API (weather + geocoding, no key required)
 - LangSmith (tracing)
 - RQ (task queue)
+- Docker + Docker Compose
+- GitHub Actions (CI)
 
 ---
 

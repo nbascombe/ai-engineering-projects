@@ -960,6 +960,21 @@ Then open http://localhost:8000/static/websocket_client.html, or `curl http://lo
 
 The stack has three services: `redis` (published on 6379 so `load_test.py` can read the fake counters), `api` (port 8000, `/jobs` switched on) and `worker`. Stop and remove everything with `docker compose down -v`. If a local Redis is already using port 6379, stop it first (`brew services stop redis`).
 
+**Tested in CI.** `.github/workflows/rag-chatbot-docker.yml` builds the image and runs the stack with `FAKE_LLM=1` and no secrets on every push to `rag-chatbot/docker`, on pull requests touching the chatbot or Docker files, and on demand. First passing run (2026-12-14, GitHub's `ubuntu-latest` runner). **All timings below are fake-LLM numbers, not real Gemini:** answer latency is simulated (`FAKE_LATENCY_S=3`) and the fake API enforces a simulated 5 requests per minute. They show the containers work, not how fast the live service is.
+
+| Check | Result |
+|---|---|
+| Build, no layer cache | 60 s; image 965 MB |
+| User and environment | `whoami` is `app`; no key, token, secret or password variables (only the base image's public `GPG_KEY`) |
+| Time to healthy after `docker compose up -d` | 10 s |
+| `/output` cache miss, then the same question again | 2.79 s (simulated model latency), then 0.003 s (cache hit, no model call); the key `rag:v2:…:what is a tiebreak?` appears in the compose Redis and both answers match |
+| 10 KB POST | `413` |
+| One `/jobs` question | finished in about 6 s on the default forking worker |
+| `load_test.py --endpoint jobs -n 20` | 11 accepted, 9 rejected with `503` at the queue cap (`MAX_QUEUE_DEPTH=10`), 0 errors; 10 primary answers, 1 backup after a fake 429; p50 49 s and p95 109 s, set by the simulated 5 RPM limit (fake API and the worker's `GEMINI_RPM=5`), not by real Gemini |
+| `docker compose down -v` | no containers or volumes left for the project |
+
+Not covered in CI: a real Gemini key and the browser WebSocket test, both moved to the deployment step.
+
 **Building for Cloud Run (Part 3):** build with `docker build --platform linux/amd64 -t tennisbot .`. Apple Silicon Macs build `arm64` images by default, and Cloud Run runs `amd64`.
 
 ### Run without Docker
@@ -1052,6 +1067,7 @@ The server prints its active settings on startup (`[config] ...`).
 - `documents/2026-rules-of-tennis-english.pdf` - the ITF Rules of Tennis
 - `chroma_db/` - the prebuilt Chroma index (86 chunks), committed so the image and the evals use the same index. Rebuild with `python -m rag_chatbot.build_index`, re-commit it and bump `CACHE_VERSION` when the PDF or chunking changes
 - `../Dockerfile`, `../docker-compose.yml`, `../.dockerignore`, `../.env.example` - container image, the local three-service stack, and a template for every environment variable
+- `../.github/workflows/rag-chatbot-docker.yml` - CI: builds the image and tests the compose stack with the fake LLM
 - `static/websocket_client.html` - minimal HTML/JS test client for the `/ws` endpoint
 - `eval_rag.py` - eval harness: scores retrieval and generation separately, with an answer cache, call budget and `--rescore`
 - `eval_set.json` - the 15 dev eval questions with expected phrases and keyword checks
