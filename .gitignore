@@ -1,8 +1,9 @@
 .env
+.env.*
+!.env.example
 venv/
 __pycache__/
 .DS_Store
-chroma_db/
 SystemDesign.md
 terminal_prompts.md
 basic_langchain_chatbot.py
@@ -12,3 +13,6 @@ rag_chatbot/logs/*
 HTTPErrors.md
 scratch/
 sim_logs*/
+CLAUDE.local.md
+.claude/settings.local.json
+.claude/.cc-writes
