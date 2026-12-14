@@ -33,7 +33,7 @@ jobs:
         shell: bash   # -eo pipefail: any failing command fails the step
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Build image
         run: |
@@ -47,10 +47,12 @@ jobs:
           user=$(docker run --rm tennisbot whoami)
           echo "whoami: $user"
           test "$user" != "root"
-          if docker run --rm tennisbot env | grep -i key; then
-            echo "::error::key-like variable found in the image environment"; exit 1
+          # GPG_KEY comes from the python base image: the public fingerprint of the
+          # Python release signing key, not a secret. Anything else matching fails.
+          if docker run --rm tennisbot env | grep -iE 'key|token|secret|password' | grep -v '^GPG_KEY='; then
+            echo "::error::secret-like variable found in the image environment"; exit 1
           fi
-          echo "no key variables in the image environment"
+          echo "no secret-like variables in the image environment (GPG_KEY allowed)"
 
       - name: Start the stack and wait for /health
         run: |
