@@ -7,14 +7,14 @@ Run the worker from the repo root:
 """
 import os
 import time
-import chromadb
 from redis import Redis
 from rag_chatbot.rag_api import (
-    BASE_DIR, FALLBACK_NOTICE, STALE_NOTICE, build_prompt, client,
+    FALLBACK_NOTICE, STALE_NOTICE, build_prompt, client,
     find_relevant_chunks, make_cache_key, make_stale_key,
 )
 from rag_chatbot.rag_common import (
-    FALLBACK_CHAIN, K, STALE_TTL_S, SYSTEM_INSTRUCTION, log_llm_call, validate_output, REDIS_URL
+    FALLBACK_CHAIN, K, STALE_TTL_S, SYSTEM_INSTRUCTION, log_llm_call, validate_output, REDIS_URL,
+    open_index_client,
 )
 from rag_chatbot.fallback import _forced_fault, is_fallback_worthy
 
@@ -31,8 +31,7 @@ _collection = None
 def get_collection():
     global _collection
     if _collection is None:
-        chroma = chromadb.PersistentClient(path=os.path.join(BASE_DIR, "chroma_db"))
-        _collection = chroma.get_collection("tennis_rules")
+        _collection = open_index_client().get_collection("tennis_rules")
     return _collection
 
 

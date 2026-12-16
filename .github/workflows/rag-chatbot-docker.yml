@@ -115,6 +115,24 @@ jobs:
           errors=$(grep -E '^errors ' load.txt | awk '{print $2}')
           test "$errors" = "0"
 
+      - name: Committed index is unchanged (checkout, and inside api and worker)
+        run: |
+          # The checkout can only change if something mounts it; the image has no mounts, so
+          # this line is a cheap guard. The real test is the per-container checksum below.
+          test -z "$(git status --porcelain rag_chatbot/chroma_db)"
+          echo "git: rag_chatbot/chroma_db unchanged"
+          sums='cd rag_chatbot/chroma_db && find . -type f | LC_ALL=C sort | xargs sha256sum'
+          expected=$(sh -c "$sums")
+          for svc in api worker; do
+            actual=$(docker compose exec -T "$svc" sh -c "$sums")
+            if [ "$actual" != "$expected" ]; then
+              diff <(echo "$expected") <(echo "$actual") || true
+              echo "::error::$svc changed the committed index"; exit 1
+            fi
+            # The temporary copy the app actually opened (proves the helper ran)
+            echo "$svc: index matches the checkout; opened copy: $(docker compose exec -T "$svc" sh -c 'ls -d /tmp/chroma_db_*')"
+          done
+
       - name: Logs on failure
         if: failure()
         run: |

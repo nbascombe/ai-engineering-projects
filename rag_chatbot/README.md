@@ -1115,7 +1115,7 @@ All optional. Defaults keep local behaviour the same, except the two limits, whi
 | Variable | Default | Purpose |
 |---|---|---|
 | `REDIS_URL` | `redis://localhost:6379/0` | Redis for the cache, limiter and queue. Use `rediss://` for hosted Redis |
-| `ALLOW_INDEX_BUILD` | `1` | `0` makes startup fail if the Chroma index is missing, instead of embedding the PDF at runtime. Build ahead of time with `python -m rag_chatbot.build_index` |
+| `ALLOW_INDEX_BUILD` | `1` | `0` makes startup fail if the Chroma index is missing, instead of embedding the PDF at runtime. Build ahead of time with `python -m rag_chatbot.build_index`. The app opens a working copy of the committed index in the temp folder, so the committed files never change. In the container the index folder is read-only to the app user, so `ALLOW_INDEX_BUILD=1` can't build there: build locally and commit the index (the image sets `0`) |
 | `RATE_LIMIT_PER_MIN` | `10` | Requests per IP per minute on `/output` and `/ws` (`0` = off) |
 | `DAILY_LLM_CAP` | `200` | Cache-missed questions per day across all users (`0` = off). Cache hits are free |
 | `MAX_QUESTION_CHARS` | `500` | Maximum question length on HTTP and WebSocket |

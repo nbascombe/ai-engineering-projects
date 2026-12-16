@@ -14,10 +14,10 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Non-root user. Chroma writes to its index folder on startup, so it must own it.
+# Non-root user. The code stays root-owned, so the app can't change it: the index
+# in rag_chatbot/chroma_db is read-only to the app, which opens a copy in /tmp.
 RUN useradd --create-home --uid 1000 app
 COPY rag_chatbot/ rag_chatbot/
-RUN chown -R app:app rag_chatbot/chroma_db
 
 USER app
 
