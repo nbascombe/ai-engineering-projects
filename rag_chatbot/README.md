@@ -990,12 +990,14 @@ merge to main → offline validator check → sign in with Workload Identity Fed
       fail → remove the candidate tag, traffic stays on the previous revision, job fails
 ```
 The smoke test checks that `/health` is 200, `/` is a 307 to the chat page, the chat page is 200 and a 9 KB POST is 413. None of these reaches Gemini, so the daily cap and the free-tier quota are untouched. A `concurrency` group stops two deploys overlapping, and Artifact Registry keeps the 2 newest images.
-**Outcome:** A manual run of the same deploy, using the new build account, built and deployed a no-traffic candidate in 169 s. The candidate passed all four smoke checks while the live service stayed on the previous revision. Results from the pipeline itself are recorded below.
+**Outcome:** The first merge deployed itself in 3 min 40 s, most of it the Cloud Build run, and the failure drill left traffic where it was. Both runs signed in without a stored key, and both builds ran as the dedicated build account.
 
-| Pipeline check | Result |
+| Pipeline check (December 2026, commit `c58453c`) | Result |
 |---|---|
-| Merge to main: deploy, smoke test, traffic move | _to be recorded after the first run_ |
-| Failure drill (`break_smoke_test`): traffic must not move | _to be recorded after the drill_ |
+| Merge to main (push run) | Success in 220 s: install 31 s, build and deploy 155 s, smoke test 1 s, traffic move 4 s. The new revision passed all four checks, then took 100% of traffic from the previous revision. The live `/health` returned 200 |
+| Failure drill (`workflow_dispatch`, `break_smoke_test`) | Failed as intended in 375 s. The new revision was built and deployed with no traffic, the smoke test got 404 on `/does-not-exist` for 93 s, the traffic step was skipped, and the failure step removed the `candidate` tag. Traffic stayed 100% on the previous revision, and the candidate URL now returns 404 |
+| Sign-in and identities | Both runs signed in with Workload Identity Federation in under 1 s. Cloud Run's audit log shows every change made by `github-deployer`, and both builds ran as `tennis-bot-build` |
+| Docker CI on the PR | Passed on both commits, including the new check that the committed index is byte-for-byte unchanged inside the api and worker containers |
 
 #### Technical decisions
 
@@ -1015,7 +1017,7 @@ About £0 a month at this deploy rate. Each deploy is one Cloud Build run (about
 - **Anyone who can merge to main can read the app's secrets,** by deploying code that runs as `tennis-bot-run`. That's true of any deployer, and the reason main needs a pull request.
 - **The smoke test doesn't touch Redis or Gemini.** `/health` doesn't check Redis, so a bad Redis secret (the Part 3 failure) would pass and only show up on the first real question.
 - **No automatic rollback after the traffic move.** If the live `/health` check fails after traffic has moved, the job fails and its summary gives the rollback command.
-- **Rollback reaches only revisions whose image still exists:** the newest 2.
+- **Rollback reaches only revisions whose image still exists:** the newest 2. A failed deploy or a drill also pushes an image and takes one of those two places. After the drill, the two kept images are the live revision and the failed candidate, which is the same code, so once cleanup runs there's no rollback to code from before the merge.
 - **Traffic is pinned to a named revision,** not "latest". A manual `gcloud run deploy` now creates a revision with no traffic, unless you add `--to-latest` or run `update-traffic` afterwards.
 - **The candidate URL is public while the smoke test runs.** It's removed when the test fails, and moves to the next candidate on the next deploy.
 
