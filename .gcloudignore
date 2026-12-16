@@ -1,0 +1,27 @@
+# What `gcloud run deploy --source .` must NOT upload. Mirrors .dockerignore.
+# Without this file gcloud falls back to .gitignore, which would upload more.
+# Keep .dockerignore and Dockerfile uploaded: Cloud Build needs them.
+# Anything git ignores (personal notes etc.) stays local too; the lines below
+# come after the include, so they win (e.g. .env.example is still excluded).
+#!include:.gitignore
+.gcloudignore
+
+# Secrets and local environment
+.env
+.env.*
+venv/
+.git/
+.claude/
+CLAUDE.local.md
+.DS_Store
+
+# Build and run artefacts
+__pycache__/
+**/__pycache__/
+scratch/
+sim_*
+rag_chatbot/logs/
+rag_chatbot/eval_results/
+
+# The PDF is only needed to build the index; the committed index is copied instead
+rag_chatbot/documents/*.pdf
