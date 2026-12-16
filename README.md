@@ -329,6 +329,7 @@ Details in `rag_chatbot/README.md`, section 11.
 - `rag_chatbot/rag_api.py` config and limits - environment-based settings, per-IP rate limit, daily cap, question length and origin checks, and a prebuilt index, so the API can run on a public URL (`rag_chatbot/README.md` section 13)
 - `Dockerfile` + `docker-compose.yml` + `.github/workflows/rag-chatbot-docker.yml` - the API, worker and Redis as one compose stack (non-root image, committed index, 8 KB body limit), built and tested in GitHub Actions with the fake LLM (`rag_chatbot/README.md`, "Run with Docker")
 - Cloud Run deployment - the same image live with real Gemini, Upstash Redis, Secret Manager and a least-privilege service account, scaled to zero behind cost and abuse limits (Project 17, `rag_chatbot/README.md` section 14)
+- `.github/workflows/rag-chatbot-deploy.yml` - automatic deploys: every merge to main that changes the app is checked offline, deployed as a no-traffic candidate, smoke-tested and only then given traffic, with keyless Workload Identity Federation sign-in and separate deployer, build and runtime accounts (`rag_chatbot/README.md` section 14, "Automatic deploys")
 ---
 
 ## Tech Stack
@@ -345,7 +346,7 @@ Details in `rag_chatbot/README.md`, section 11.
 - LangSmith (tracing)
 - RQ (task queue)
 - Docker + Docker Compose
-- GitHub Actions (CI)
+- GitHub Actions (CI and deploys, Workload Identity Federation)
 - Google Cloud Run, Cloud Build, Secret Manager (deployment)
 - Upstash Redis (hosted Redis over TLS)
 
