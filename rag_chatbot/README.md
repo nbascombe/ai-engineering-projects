@@ -935,7 +935,7 @@ Why history stores questions instead of prompts, why a sliding window, why merge
 
 ## 14. Deployment - Cloud Run
 
-**Live:** [chat](https://tennis-rules-bot-2bfewy247q-nw.a.run.app/static/websocket_client.html), and `/output` on the same host for the HTTP API. Real Gemini answers, limited to 10 requests per minute per IP and 15 cache-missed questions a day in total. The service scales to zero, so the first request after a quiet spell takes about 15 s.
+**Live:** [chat](https://tennis-rules-bot-2bfewy247q-nw.a.run.app), and `/output` on the same host for the HTTP API. Real Gemini answers, limited to 10 requests per minute per IP and 15 cache-missed questions a day in total. The service scales to zero, so the first request after a quiet spell takes about 15 s.
 
 **Problem:** The containerised stack ("Run with Docker" below) only ran on a laptop or in CI with the fake LLM. A public URL needs real answers on a free-tier quota of about 20 Gemini calls a day, a £0 budget, and protection from anyone on the internet.
 **Approach:** Deployed the same Dockerfile to Cloud Run (`europe-west2`) with `gcloud run deploy --source .`, so Cloud Build builds the image in the cloud (965 MB, 199 MB compressed in Artifact Registry). Redis is Upstash (free tier, TLS). The Gemini key and Redis URL are Secret Manager references, readable only by a dedicated service account. The key belongs to a project with no billing, so it can't be charged. Cost guards: scale to zero, at most 2 instances of 1 vCPU and 1 GiB, a 15-minute request timeout, `DAILY_LLM_CAP=15` and a spend cap. `/jobs` and `/docs` are off, `ALLOWED_ORIGINS` lists the service's URLs, and no worker runs. The commands are under "Deploy to Cloud Run" below.
@@ -968,7 +968,6 @@ Rows without [real Gemini] were answered from the cache or rejected before reach
 - The guardrail can't stop the first leak on a streamed answer (section 9). The system prompt holds no secrets.
 - The daily cap is global: one user can use all 15 questions, and everyone else gets the cap message until midnight UTC.
 - Cold starts take about 15 s, mostly container start and imports (LangChain, Chroma, the Gemini SDK). Lazy imports or Cloud Run's startup CPU boost might help. Neither has been measured.
-- `GET /` returns 404. The chat is at `/static/websocket_client.html` until a redirect is added.
 - Deploys are manual, and old images in Artifact Registry aren't cleaned up yet.
 
 ### Concepts covered
