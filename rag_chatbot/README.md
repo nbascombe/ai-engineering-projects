@@ -969,7 +969,7 @@ Rows without [real Gemini] were answered from the cache or rejected before reach
 - The guardrail can't stop the first leak on a streamed answer (section 9). The system prompt holds no secrets.
 - The daily cap is global: one user can use all 15 questions, and everyone else gets the cap message until midnight UTC.
 - Cold starts take about 15 s, mostly container start and imports (LangChain, Chroma, the Gemini SDK). That figure was measured with Cloud Run's startup CPU boost already on, so the next thing to try is lazy imports, which haven't been measured.
-- Deploys are manual, and old images in Artifact Registry aren't cleaned up yet.
+- Deploys were manual at first; they are now automatic (see "Automatic deploys" below).
 
 ### Concepts covered
 
@@ -977,6 +977,47 @@ Rows without [real Gemini] were answered from the cache or rejected before reach
 - Secret Manager references, least-privilege service accounts and secret-level IAM
 - Finding a startup failure behind "failed to listen on PORT", and why a health check that skips dependencies can pass while the real endpoint fails
 - Cost controls on a public LLM demo: scale to zero, max instances, request timeout, daily cap, a key with no billing
+
+### Automatic deploys
+
+**Problem:** Deploys were a manual `gcloud` command from my laptop, which uploads the working folder rather than a reviewed commit, and a broken build went straight to users.
+**Approach:** A GitHub Actions workflow (`.github/workflows/rag-chatbot-deploy.yml`) runs on every merge to main that changes the app (`rag_chatbot/**`, `Dockerfile`, `.dockerignore`, `requirements.txt`, `.gcloudignore` or the workflow; Markdown is ignored), or by hand:
+```
+merge to main → offline validator check → sign in with Workload Identity Federation
+  → Cloud Build builds the image → new revision with 0% traffic, tagged "candidate"
+  → smoke test the candidate's own URL
+      pass → move 100% of traffic to it → check the live /health
+      fail → remove the candidate tag, traffic stays on the previous revision, job fails
+```
+The smoke test checks that `/health` is 200, `/` is a 307 to the chat page, the chat page is 200 and a 9 KB POST is 413. None of these reaches Gemini, so the daily cap and the free-tier quota are untouched. A `concurrency` group stops two deploys overlapping, and Artifact Registry keeps the 2 newest images.
+**Outcome:** A manual run of the same deploy, using the new build account, built and deployed a no-traffic candidate in 169 s. The candidate passed all four smoke checks while the live service stayed on the previous revision. Results from the pipeline itself are recorded below.
+
+| Pipeline check | Result |
+|---|---|
+| Merge to main: deploy, smoke test, traffic move | _to be recorded after the first run_ |
+| Failure drill (`break_smoke_test`): traffic must not move | _to be recorded after the drill_ |
+
+#### Technical decisions
+
+- **Workload Identity Federation instead of a service-account key:** GitHub's short-lived OIDC token is exchanged for 5-minute Google credentials, so there is no long-lived key to leak or rotate, and nothing secret is stored in GitHub (the provider name and account emails are repository variables). The identity provider only accepts tokens whose repository and owner *numeric IDs* match (names can be re-registered by someone else), from `refs/heads/main`, and from this workflow file: a branch, a fork or another workflow can't deploy.
+- **Three service accounts, each with one job:** `github-deployer` deploys (it can act as the other two, and nothing else can act as it), `tennis-bot-build` runs the build with only `roles/run.builder`, and `tennis-bot-run` runs the app and reads the two secrets. The dedicated build account replaced the Compute Engine default account, which holds Editor on the project.
+- **No traffic until the smoke test passes:** `--no-traffic --tag candidate` gives the new revision its own URL. Traffic then moves by revision name, so the summary of every run shows exactly what to roll back to.
+- **Offline checks only:** `check_validator` runs before deploying. Real-Gemini evals stay manual because of the ~20 calls a day free quota.
+- **The committed index is never modified:** Chroma writes to its folder whenever it opens it. The app now opens a working copy in the temp folder, named after a hash of the index, and the image keeps the committed index read-only. The Docker CI job checks the index is byte-for-byte unchanged inside the running containers.
+
+#### Cost
+
+About £0 a month at this deploy rate. Each deploy is one Cloud Build run (about 3 minutes of the 2,500 free minutes a month) plus a small source upload to Cloud Storage. Two images of about 207 MB stay under Artifact Registry's 0.5 GB free allowance (three would not). Workload Identity Federation and IAM are free, GitHub Actions is free for a public repo, and a candidate revision scales to zero once the smoke test ends.
+
+#### Limitations
+
+- **The deployer's role is broader than a deploy needs.** `roles/run.sourceDeveloper` is the role Google documents for source deploys, but its 278 permissions also allow deleting services and revisions, SSH into instances, and creating Pub/Sub and Eventarc resources. I kept it because Google maintains it as gcloud changes, and the identity provider limits its use to one workflow on main. A custom role with only the permissions a deploy uses would be tighter, at the cost of maintaining it.
+- **Anyone who can merge to main can read the app's secrets,** by deploying code that runs as `tennis-bot-run`. That's true of any deployer, and the reason main needs a pull request.
+- **The smoke test doesn't touch Redis or Gemini.** `/health` doesn't check Redis, so a bad Redis secret (the Part 3 failure) would pass and only show up on the first real question.
+- **No automatic rollback after the traffic move.** If the live `/health` check fails after traffic has moved, the job fails and its summary gives the rollback command.
+- **Rollback reaches only revisions whose image still exists:** the newest 2.
+- **Traffic is pinned to a named revision,** not "latest". A manual `gcloud run deploy` now creates a revision with no traffic, unless you add `--to-latest` or run `update-traffic` afterwards.
+- **The candidate URL is public while the smoke test runs.** It's removed when the test fails, and moves to the next candidate on the next deploy.
 
 ---
 
@@ -1044,7 +1085,51 @@ gcloud run deploy tennis-rules-bot --source . --region europe-west2 \
 gcloud run services update tennis-rules-bot --region europe-west2 \
   --update-env-vars "^@^ALLOWED_ORIGINS=<url-1>,<url-2>"
 ```
-Run it from the repo root. `.gcloudignore` keeps `.env`, the venv and gitignored files out of the upload, and `gcloud meta list-files-for-upload .` shows what would be sent. To ship a code change later, `gcloud run deploy tennis-rules-bot --source . --region europe-west2` is enough: the new revision keeps the env vars, secrets, service account and scaling settings. Take the service down with `gcloud run services delete tennis-rules-bot --region europe-west2`, and delete the image in the `cloud-run-source-deploy` Artifact Registry repo.
+Run it from the repo root. `.gcloudignore` keeps `.env`, the venv and gitignored files out of the upload, and `gcloud meta list-files-for-upload .` shows what would be sent. Code changes now ship through the deploy workflow (below). The short form `gcloud run deploy tennis-rules-bot --source . --region europe-west2` still keeps the env vars, secrets, service account and scaling settings, but traffic is pinned to a named revision, so a manual deploy needs `--to-latest` to take traffic. Take the service down with `gcloud run services delete tennis-rules-bot --region europe-west2`, and delete the image in the `cloud-run-source-deploy` Artifact Registry repo.
+
+### Automatic deploys: one-time setup
+
+Why and how it works is in section 14, "Automatic deploys". Replace `<project>`, `<project-number>`, `<owner-id>` and `<repo-id>`. The GitHub IDs are the numeric `owner.id` and `id` from `https://api.github.com/repos/<owner>/<repo>`.
+```
+gcloud services enable iamcredentials.googleapis.com sts.googleapis.com
+gcloud iam workload-identity-pools create github --location=global --display-name="GitHub Actions"
+gcloud iam workload-identity-pools providers create-oidc ai-engineering-projects \
+  --location=global --workload-identity-pool=github \
+  --issuer-uri="https://token.actions.githubusercontent.com" \
+  --attribute-mapping="google.subject=assertion.sub,attribute.repository=assertion.repository,attribute.repository_id=assertion.repository_id,attribute.ref=assertion.ref,attribute.workflow_ref=assertion.workflow_ref" \
+  --attribute-condition="assertion.repository_owner_id == '<owner-id>' && assertion.repository_id == '<repo-id>' && assertion.ref == 'refs/heads/main' && assertion.workflow_ref == '<owner>/<repo>/.github/workflows/rag-chatbot-deploy.yml@refs/heads/main'"
+
+gcloud iam service-accounts create github-deployer --display-name="GitHub Actions deployer"
+gcloud iam service-accounts create tennis-bot-build --display-name="TennisRulesBot Cloud Build"
+gcloud projects add-iam-policy-binding <project> --member=serviceAccount:tennis-bot-build@<project>.iam.gserviceaccount.com --role=roles/run.builder --condition=None
+gcloud projects add-iam-policy-binding <project> --member=serviceAccount:github-deployer@<project>.iam.gserviceaccount.com --role=roles/run.sourceDeveloper --condition=None
+gcloud projects add-iam-policy-binding <project> --member=serviceAccount:github-deployer@<project>.iam.gserviceaccount.com --role=roles/serviceusage.serviceUsageConsumer --condition=None
+gcloud iam service-accounts add-iam-policy-binding tennis-bot-run@<project>.iam.gserviceaccount.com   --member=serviceAccount:github-deployer@<project>.iam.gserviceaccount.com --role=roles/iam.serviceAccountUser
+gcloud iam service-accounts add-iam-policy-binding tennis-bot-build@<project>.iam.gserviceaccount.com --member=serviceAccount:github-deployer@<project>.iam.gserviceaccount.com --role=roles/iam.serviceAccountUser
+gcloud iam service-accounts add-iam-policy-binding github-deployer@<project>.iam.gserviceaccount.com --role=roles/iam.workloadIdentityUser \
+  --member="principalSet://iam.googleapis.com/projects/<project-number>/locations/global/workloadIdentityPools/github/attribute.repository_id/<repo-id>"
+```
+Then add these repository variables in GitHub (Settings > Secrets and variables > Actions > Variables): `GCP_WIF_PROVIDER` (from `gcloud iam workload-identity-pools providers describe ai-engineering-projects --location=global --workload-identity-pool=github --format='value(name)'`), `GCP_DEPLOYER_SA`, `GCP_BUILD_SA` (`projects/<project>/serviceAccounts/tennis-bot-build@<project>.iam.gserviceaccount.com`), `GCP_PROJECT_ID`, `GCP_REGION`, `CLOUD_RUN_SERVICE`. New pools and permissions can take up to 5 minutes to take effect.
+
+Keep only the 2 newest images (each deploy adds one of about 207 MB; Artifact Registry's free allowance is 0.5 GB). Save this as `cleanup-policy.json`:
+```
+[
+  {"name": "keep-2-newest", "action": {"type": "Keep"}, "mostRecentVersions": {"keepCount": 2}},
+  {"name": "delete-older", "action": {"type": "Delete"}, "condition": {"tagState": "any", "olderThan": "1d"}}
+]
+```
+```
+gcloud artifacts repositories set-cleanup-policies cloud-run-source-deploy --location europe-west2 --policy=cleanup-policy.json --dry-run
+gcloud artifacts repositories set-cleanup-policies cloud-run-source-deploy --location europe-west2 --policy=cleanup-policy.json --no-dry-run
+```
+Keep wins over Delete, so the newest 2 always stay. The Delete rule is needed: a Keep rule on its own deletes nothing. Cleanup runs as a background job, within about a day.
+
+Roll back by hand to an earlier revision (each run's summary names the previous one):
+```
+gcloud run revisions list --service tennis-rules-bot --region europe-west2
+gcloud run services update-traffic tennis-rules-bot --region europe-west2 --to-revisions <previous>=100
+```
+Revoke GitHub's access by deleting the provider (`gcloud iam workload-identity-pools providers delete ai-engineering-projects --location=global --workload-identity-pool=github`), or by removing the `roles/iam.workloadIdentityUser` binding from `github-deployer`. Run the failure drill from Actions > "rag_chatbot: deploy to Cloud Run" > Run workflow, with `break_smoke_test` ticked: it builds a new candidate, the smoke test fails, and traffic must stay where it was.
 
 ### Run without Docker
 
@@ -1115,7 +1200,7 @@ All optional. Defaults keep local behaviour the same, except the two limits, whi
 | Variable | Default | Purpose |
 |---|---|---|
 | `REDIS_URL` | `redis://localhost:6379/0` | Redis for the cache, limiter and queue. Use `rediss://` for hosted Redis |
-| `ALLOW_INDEX_BUILD` | `1` | `0` makes startup fail if the Chroma index is missing, instead of embedding the PDF at runtime. Build ahead of time with `python -m rag_chatbot.build_index` |
+| `ALLOW_INDEX_BUILD` | `1` | `0` makes startup fail if the Chroma index is missing, instead of embedding the PDF at runtime. Build ahead of time with `python -m rag_chatbot.build_index`. The app opens a working copy of the committed index in the temp folder, so the committed files never change. In the container the index folder is read-only to the app user, so `ALLOW_INDEX_BUILD=1` can't build there: build locally and commit the index (the image sets `0`) |
 | `RATE_LIMIT_PER_MIN` | `10` | Requests per IP per minute on `/output` and `/ws` (`0` = off) |
 | `DAILY_LLM_CAP` | `200` | Cache-missed questions per day across all users (`0` = off). Cache hits are free |
 | `MAX_QUESTION_CHARS` | `500` | Maximum question length on HTTP and WebSocket |
@@ -1136,13 +1221,14 @@ The server prints its active settings on startup (`[config] ...`).
 - `documents/2026-rules-of-tennis-english.pdf` - the ITF Rules of Tennis
 - `chroma_db/` - the prebuilt Chroma index (86 chunks), committed so the image and the evals use the same index. Rebuild with `python -m rag_chatbot.build_index`, re-commit it and bump `CACHE_VERSION` when the PDF or chunking changes
 - `../Dockerfile`, `../docker-compose.yml`, `../.dockerignore`, `../.env.example` - container image, the local three-service stack, and a template for every environment variable
-- `../.github/workflows/rag-chatbot-docker.yml` - CI: builds the image and tests the compose stack with the fake LLM
+- `../.github/workflows/rag-chatbot-docker.yml` - CI: builds the image and tests the compose stack with the fake LLM, including that the committed index is unchanged inside the containers
+- `../.github/workflows/rag-chatbot-deploy.yml` - CD: on a merge to main that changes the app, deploys a no-traffic candidate to Cloud Run, smoke-tests it and then moves traffic (section 14, "Automatic deploys")
 - `static/websocket_client.html` - minimal HTML/JS test client for the `/ws` endpoint
 - `eval_rag.py` - eval harness: scores retrieval and generation separately, with an answer cache, call budget and `--rescore`
 - `eval_set.json` - the 15 dev eval questions with expected phrases and keyword checks
 - `eval_set_heldout.json` - 15 held-out questions (13 answerable, 2 out-of-scope), used with `--eval-set` to validate the k choice
 - `eval_results/` - saved eval reports (the answer cache in here is git-ignored); re-score any of them with `--rescore`
-- `rag_common.py` - code shared by the API and the eval: model, system instruction, retrieval `K`, phrase-matching helper, LLM call logging
+- `rag_common.py` - code shared by the API and the eval: model, system instruction, retrieval `K`, phrase-matching helper, LLM call logging, and `open_index_client()`, which opens a working copy of the committed index
 - `logs/` - structured logging of every call (token count, response and latency); only `sample_llm_calls.jsonl` is committed
 - `fallback.py` - tiered streaming with fallback, error classification and FORCE_FAIL fault injection
 - `eval_set_adversarial.json` - 7 system-prompt-leak prompts, used with `--eval-set`

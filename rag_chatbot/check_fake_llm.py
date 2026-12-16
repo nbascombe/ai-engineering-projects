@@ -9,10 +9,8 @@ Real-timing run (one ~3s call):
 Run from the repo root.
 """
 import asyncio
-import os
 import time
 
-from rag_chatbot import fake_llm
 from rag_chatbot.fake_llm import FakeClient, LATENCY_S, RPM_LIMIT, WINDOW_S, _sync_redis
 from rag_chatbot.fallback import InjectedFault, is_fallback_worthy
 from rag_chatbot.rag_common import validate_output
@@ -83,9 +81,8 @@ asyncio.run(stream_check())
 # 4. embedding length must match the stored collection
 emb = client.models.embed_content(model="m", contents="hello").embeddings[0].values
 try:
-    import chromadb
-    base = os.path.join(os.path.dirname(os.path.abspath(fake_llm.__file__)), "chroma_db")
-    col = chromadb.PersistentClient(path=base).get_collection("tennis_rules")
+    from rag_chatbot.rag_common import open_index_client
+    col = open_index_client().get_collection("tennis_rules")
     dim = len(col.get(limit=1, include=["embeddings"])["embeddings"][0])
     check("embedding length matches collection", len(emb) == dim, f"(fake {len(emb)}, collection {dim})")
 except Exception as e:

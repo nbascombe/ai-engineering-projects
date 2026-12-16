@@ -9,10 +9,14 @@ Common code for rag_api.py and eval_rag.py.
   phrase" means.
 - log_llm_call(): one JSON line per LLM call (prompt, response, latency, tokens,
   serving tier) appended to rag_chatbot/logs/llm_calls.jsonl.
+- open_index_client(): Chroma client on a temporary copy of the committed index.
 """
 import os
 import re
 import json
+import shutil
+import hashlib
+import tempfile
 from datetime import datetime
 from dotenv import load_dotenv
 load_dotenv()
@@ -37,6 +41,47 @@ SYSTEM_INSTRUCTION = (
 
 LOG_TO_FILE = os.getenv("LOG_TO_FILE", "1") == "1"
 LOG_TO_STDOUT = os.getenv("LOG_TO_STDOUT", "0") == "1"
+
+INDEX_DIR = os.path.join(BASE_DIR, "chroma_db")
+
+
+def index_copy_path():
+    """Path of a working copy of the committed index (rag_chatbot/chroma_db/) in the temp folder.
+
+    Chroma writes to its folder whenever it opens it, so opening the committed index
+    directly changed tracked files in git, and needed a writable folder in the image.
+    The copy is named after a hash of the committed files, so a rebuilt index gets a
+    fresh copy, and every process (API, worker, each forked RQ job) shares one copy
+    instead of leaving one behind each. It is made with an atomic rename, so two
+    processes starting together can't half-copy it. On Cloud Run the temp folder is
+    in memory and goes with the instance; locally one copy per index version stays.
+    If there is no index yet, returns the real folder so ALLOW_INDEX_BUILD can build it.
+    """
+    if not os.path.exists(os.path.join(INDEX_DIR, "chroma.sqlite3")):
+        return INDEX_DIR
+    digest = hashlib.sha256()
+    for root, dirs, files in os.walk(INDEX_DIR):
+        dirs.sort()
+        for name in sorted(files):
+            path = os.path.join(root, name)
+            digest.update(os.path.relpath(path, INDEX_DIR).encode())
+            with open(path, "rb") as f:
+                digest.update(f.read())
+    dst = os.path.join(tempfile.gettempdir(), f"chroma_db_{digest.hexdigest()[:12]}")
+    if not os.path.isdir(dst):
+        staging = tempfile.mkdtemp(prefix="chroma_db_staging_")
+        shutil.copytree(INDEX_DIR, staging, dirs_exist_ok=True)
+        try:
+            os.rename(staging, dst)
+        except OSError:   # another process created it first: use theirs
+            shutil.rmtree(staging, ignore_errors=True)
+    return dst
+
+
+def open_index_client(path=None):
+    """Chroma client on the temporary copy of the index (see index_copy_path)."""
+    import chromadb  # here, not at the top: check_validator imports this module and needs no Chroma
+    return chromadb.PersistentClient(path=path or index_copy_path())
 
 
 def squash(s):

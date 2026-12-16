@@ -1,5 +1,4 @@
 import os
-import chromadb
 from google import genai
 from dotenv import load_dotenv
 from langchain_community.document_loaders import PyPDFLoader
@@ -14,7 +13,7 @@ import redis.asyncio as redis
 import asyncio
 import hashlib
 from langsmith import wrappers, traceable
-from rag_chatbot.rag_common import MODEL, SYSTEM_INSTRUCTION, K, STALE_TTL_S, REDIS_URL, log_llm_call, validate_output
+from rag_chatbot.rag_common import MODEL, SYSTEM_INSTRUCTION, K, STALE_TTL_S, REDIS_URL, log_llm_call, validate_output, index_copy_path, open_index_client
 from rag_chatbot.fallback import stream_with_fallback
 from redis import Redis as SyncRedis
 from rq import Queue, Retry
@@ -95,7 +94,9 @@ async def lifespan(app: FastAPI):
         f"jobs={JOBS_ENABLED} fake_llm={os.getenv('FAKE_LLM')}",
         flush=True,
     )
-    chromadb_client = chromadb.PersistentClient(path=os.path.join(BASE_DIR, "chroma_db"))
+    index_path = index_copy_path()   # a temporary copy, so the committed index stays unchanged
+    print(f"[index] opened {index_path}", flush=True)
+    chromadb_client = open_index_client(index_path)
     try:
         app.state.collection = chromadb_client.get_collection("tennis_rules")
         print("Loaded existing collection\n")

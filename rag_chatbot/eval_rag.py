@@ -60,12 +60,10 @@ import argparse
 import statistics
 from datetime import datetime
 
-import chromadb
-
 # Reuse the real pipeline pieces so the eval tests production logic, not a copy.
 # Importing rag_api does not need Redis to be running (the connection is lazy).
 from rag_chatbot.rag_api import client, find_relevant_chunks, build_prompt, embed_text
-from rag_chatbot.rag_common import MODEL, SYSTEM_INSTRUCTION, squash, usage_dict, log_llm_call
+from rag_chatbot.rag_common import MODEL, SYSTEM_INSTRUCTION, squash, usage_dict, log_llm_call, open_index_client
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 EVAL_SET_PATH = os.path.join(BASE_DIR, "eval_set.json")
@@ -109,8 +107,7 @@ def contains_term(text, term):
 
 
 def load_collection():
-    chroma = chromadb.PersistentClient(path=os.path.join(BASE_DIR, "chroma_db"))
-    return chroma.get_collection("tennis_rules")
+    return open_index_client().get_collection("tennis_rules")
 
 
 def load_eval_set():
