@@ -1,4 +1,3 @@
-# Part 2 container tests, run on GitHub's Linux runners (Docker can't run locally).
 # FAKE_LLM=1 only: no secrets, no real Gemini calls, answers are simulated.
 name: "rag_chatbot: docker build and test"
 
@@ -23,7 +22,7 @@ jobs:
     timeout-minutes: 30
     env:
       # Read by docker-compose.yml. Limits off so the load test burst isn't throttled.
-      COMPOSE_PROJECT_NAME: rag-chatbot   # fixed, so the cleanup check can filter on it
+      COMPOSE_PROJECT_NAME: rag-chatbot
       FAKE_LLM: "1"
       RATE_LIMIT_PER_MIN: "0"
       DAILY_LLM_CAP: "0"
