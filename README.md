@@ -285,6 +285,21 @@ Details in `rag_chatbot/README.md`, section 11.
 
 ---
 
+### 17. Live Deployment on Cloud Run (`Dockerfile`, `.gcloudignore`)
+**Live:** [chat](https://tennis-rules-bot-2bfewy247q-nw.a.run.app/static/websocket_client.html) (the first request after a quiet spell takes about 15 s)
+**Problem:** The chatbot only ran on a laptop or in CI with a fake LLM. A public URL needs real answers on a free-tier quota of about 20 Gemini calls a day, a £0 budget, and protection from anyone on the internet.
+**Approach:** Deployed the same container to Cloud Run with a cloud build from source, Upstash Redis over TLS, and the Gemini key and Redis URL in Secret Manager, readable only by a dedicated service account. The key comes from a project with no billing, so it can't be charged. Cost guards: scale to zero, at most 2 instances, a 15-minute request timeout, a daily cap of 15 model calls, a spend cap, and `/jobs` and `/docs` off.
+**Outcome:** Live checks used 3 real Gemini calls. A cached repeat took 0.34 s, against 1.94 s for the real Gemini call. Live tests confirmed on Cloud Run that spoofed `X-Forwarded-For` headers can't bypass the per-IP rate limit (`rag_chatbot/README.md` section 13). The size limit, length limit, origin and rate limits all held. It scales to zero, so the first request after idle takes about 15 s (measured 14.8 s), against about £30 to £40 a month to keep one instance warm. Expected cost at demo traffic: £0 a month. The first deploy failed on the Redis secret's value (no scheme, then `redis://` instead of `rediss://`), which I found in the revision logs. The health check passed throughout because it doesn't touch Redis. Details: `rag_chatbot/README.md` section 14.
+
+**Concepts covered:**
+- Cloud Build and Cloud Run deploys from source, with no local Docker
+- Secret Manager references, least-privilege service accounts and secret-level IAM
+- Debugging a container that "failed to listen on PORT" from its revision logs
+- Shallow health checks, and why they can pass while the real path fails
+- Cost controls for a public LLM demo
+
+---
+
 ## Repository layout
 - `rag_chatbot/` - the main project: RAG pipeline, API, eval harness, fallback chain, worker (see its README)
 - `rag_foundation/` - embeddings and retrieval in isolation
@@ -313,6 +328,7 @@ Details in `rag_chatbot/README.md`, section 11.
 - `fake_llm.py` + `load_test.py` - 100-user load simulation against a fake Gemini that enforces the real limit (Project 15)
 - `rag_chatbot/rag_api.py` config and limits - environment-based settings, per-IP rate limit, daily cap, question length and origin checks, and a prebuilt index, so the API can run on a public URL (`rag_chatbot/README.md` section 13)
 - `Dockerfile` + `docker-compose.yml` + `.github/workflows/rag-chatbot-docker.yml` - the API, worker and Redis as one compose stack (non-root image, committed index, 8 KB body limit), built and tested in GitHub Actions with the fake LLM (`rag_chatbot/README.md`, "Run with Docker")
+- Cloud Run deployment - the same image live with real Gemini, Upstash Redis, Secret Manager and a least-privilege service account, scaled to zero behind cost and abuse limits (Project 17, `rag_chatbot/README.md` section 14)
 ---
 
 ## Tech Stack
@@ -330,6 +346,8 @@ Details in `rag_chatbot/README.md`, section 11.
 - RQ (task queue)
 - Docker + Docker Compose
 - GitHub Actions (CI)
+- Google Cloud Run, Cloud Build, Secret Manager (deployment)
+- Upstash Redis (hosted Redis over TLS)
 
 ---
 

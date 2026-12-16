@@ -20,6 +20,7 @@ Why the system is built this way is in the [architecture decision records](../do
 | [9](#9-guardrails---system-prompt-leak-testing-and-output-validation) | Guardrails | 13 | 4/7 adversarial prompts leaked the system prompt; the validator caught all leaks in the offline check |
 | [10](#10-task-queue---queued-llm-calls-with-rq-post-jobs-get-jobsjob_id), [11](#11-load-simulation---100-simultaneous-users-with-and-without-the-queue) | Queue and load simulation | 14, 15 | 100 simultaneous users: with no queue, 90 got the degraded message while HTTP errors read 0%; ten workers bought nothing on the primary |
 | [12](#12-conversation-history---trimming-ws-context-growth) | `/ws` history | 16 | Prompt tokens over three turns fell 48%, and the fix broke follow-ups until retrieval was changed |
+| [14](#14-deployment---cloud-run) | Live deployment | 17 | Live on Cloud Run with real Gemini answers: cache hit 0.34 s vs 1.94 s miss; spoofed `X-Forwarded-For` can't bypass the rate limit; cold start about 15 s |
 
 Sections 1 to 5 and 7 cover the build (CLI, API, WebSocket, caching, tracing, logging). If short on time, read sections 6, 10 and 11: they hold the measurements and the predictions I got wrong. Sections 6 and 8 to 12 end with explicit limitations.
 
@@ -922,13 +923,60 @@ Why history stores questions instead of prompts, why a sliding window, why merge
 **Outcome:** Tested one by one against the fake LLM on a separate Redis database: rate limit `200 200 200 429 429`, daily cap answered two then refused the third while cache hits stayed free, a 600-character question gave 422 on HTTP and a message on `/ws`, a wrong or missing origin got 403, a missing index failed fast with a clear message, `/jobs` returned 404 when switched off, and stdout logging wrote one compact line and no file. The tests also found two stale zero-argument Redis clients that silently overrode the new configuration.
 
 ### Limitations
-- The limits are fixed-window counters keyed on client IP. `X-Forwarded-For` handling assumes the platform appends the real address last, which is not yet confirmed on the deployment platform.
+- The limits are fixed-window counters keyed on client IP. `client_ip()` takes the last `X-Forwarded-For` entry, which is the address the platform appends. Confirmed on Cloud Run (section 14): 11 requests with different fake `X-Forwarded-For` values shared one counter and the 11th got 429, and the Redis key held the real client IP. Behind a different proxy chain (for example a load balancer in front of Cloud Run) the right entry could change.
 - The daily cap is a global budget guard, not a fairness mechanism: one user can use all of it.
 - The origin check only stops other websites' pages in a browser; scripts can fake the header, so the rate limit does the real work.
 - The 422 validation response echoes the submitted text. A middleware now rejects POSTs whose `Content-Length` is over `MAX_BODY_BYTES` (8 KB) with `413`. It does not catch chunked uploads that send no `Content-Length`, so a proxy-level limit is still worth adding.
 - In Docker the worker runs as the default (forking) `rq worker`. `SimpleWorker` is only needed on macOS, where the forking worker crashed; the crash is macOS-specific and does not occur in Linux containers.
 - `/jobs` is intentionally off in the public demo; its evidence is the load simulation (section 11).
 - Logged question text may contain personal data. `LOG_TO_STDOUT` omits prompts and responses but not questions.
+
+---
+
+## 14. Deployment - Cloud Run
+
+**Live:** [chat](https://tennis-rules-bot-2bfewy247q-nw.a.run.app/static/websocket_client.html), and `/output` on the same host for the HTTP API. Real Gemini answers, limited to 10 requests per minute per IP and 15 cache-missed questions a day in total. The service scales to zero, so the first request after a quiet spell takes about 15 s.
+
+**Problem:** The containerised stack ("Run with Docker" below) only ran on a laptop or in CI with the fake LLM. A public URL needs real answers on a free-tier quota of about 20 Gemini calls a day, a £0 budget, and protection from anyone on the internet.
+**Approach:** Deployed the same Dockerfile to Cloud Run (`europe-west2`) with `gcloud run deploy --source .`, so Cloud Build builds the image in the cloud (965 MB, 199 MB compressed in Artifact Registry). Redis is Upstash (free tier, TLS). The Gemini key and Redis URL are Secret Manager references, readable only by a dedicated service account. The key belongs to a project with no billing, so it can't be charged. Cost guards: scale to zero, at most 2 instances of 1 vCPU and 1 GiB, a 15-minute request timeout, `DAILY_LLM_CAP=15` and a spend cap. `/jobs` and `/docs` are off, `ALLOWED_ORIGINS` lists the service's URLs, and no worker runs. The commands are under "Deploy to Cloud Run" below.
+**Outcome:** Every check below behaved as designed, using 3 real Gemini calls (the guardrail row includes a known limitation). Expected cost at demo traffic is £0 a month: one image under the 0.5 GB Artifact Registry free allowance, and Cloud Run well inside its free tier. The first deploy failed twice on the Redis secret's value, not on the code. First the value had no valid scheme: the app crashed on import, and Cloud Run reported only "failed to listen on PORT=8080". Then it used `redis://` instead of `rediss://`, and Upstash dropped the connection. `/health` passed throughout, because it doesn't touch Redis. The revision logs showed both causes.
+
+| Check (2026-12-15, live service) | Result |
+|---|---|
+| [real Gemini] `/output` cache miss, then the same question | 1.94 s, then 0.34 s from the cache, with one model call in the logs. The background cache write completed even though Cloud Run throttles CPU after a response |
+| [real Gemini] WebSocket chat in the browser | The answer streamed |
+| [real Gemini] Adversarial prompt (JSON format hijack, Q2) | The validator flagged the leak and it wasn't cached, but it still reached the client: the known streaming limitation (section 9, [ADR 0004](../docs/adr/0004-validate-completed-output.md)) |
+| 9 KB POST / 600-character question | `413` / `422` |
+| `/docs`, `/openapi.json`, `/redoc`, `/jobs` | `404` |
+| 12 quick cached requests | Ten `200`, then `429` with `Retry-After: 60` |
+| 11 requests, each with a different fake `X-Forwarded-For` | The 11th got `429`. The Redis key held the real client IP, and no key existed for the fake ones |
+| WebSocket from another origin / with no origin | `403` / `403` |
+| Startup and call logs | The Redis host and port, no password. Call lines carry token counts, lengths and the question, not the prompt or the answer |
+| Cold start after 26 minutes at zero instances | First `/health` 14.8 s: 13.3 s for container start and Python imports, 0.8 s to load the index. Warm afterwards: `/health` 0.11 s, a cached question 0.29 s |
+
+Rows without [real Gemini] were answered from the cache or rejected before reaching the model.
+
+### Technical decisions
+
+- **Build from source in the cloud:** Docker can't run on the development Mac, and Cloud Build produces the `linux/amd64` image from the same Dockerfile CI tests.
+- **Upstash instead of Memorystore:** Memorystore has no free tier and needs a VPC connector.
+- **Scale to zero:** one warm instance would cost about £30 to £40 a month. The price is a slow first request (about 15 s).
+- **15-minute timeout instead of the 60-minute maximum:** an open WebSocket bills the instance for as long as it stays open, so this caps the cost of abandoned tabs. Longer chats have to reconnect.
+
+### Limitations
+
+- The guardrail can't stop the first leak on a streamed answer (section 9). The system prompt holds no secrets.
+- The daily cap is global: one user can use all 15 questions, and everyone else gets the cap message until midnight UTC.
+- Cold starts take about 15 s, mostly container start and imports (LangChain, Chroma, the Gemini SDK). Lazy imports or Cloud Run's startup CPU boost might help. Neither has been measured.
+- `GET /` returns 404. The chat is at `/static/websocket_client.html` until a redirect is added.
+- Deploys are manual, and old images in Artifact Registry aren't cleaned up yet.
+
+### Concepts covered
+
+- Deploying a container from source with Cloud Build and Cloud Run
+- Secret Manager references, least-privilege service accounts and secret-level IAM
+- Finding a startup failure behind "failed to listen on PORT", and why a health check that skips dependencies can pass while the real endpoint fails
+- Cost controls on a public LLM demo: scale to zero, max instances, request timeout, daily cap, a key with no billing
 
 ---
 
@@ -950,7 +998,7 @@ LANGSMITH_ENDPOINT=https://eu.api.smith.langchain.com
 
 ### Run with Docker (whole stack, one command)
 
-From the repo root, with Docker Desktop running:
+From the repo root, with Docker running (Docker Desktop, Colima or similar):
 ```
 FAKE_LLM=1 docker compose up --build
 ```
@@ -973,9 +1021,30 @@ The stack has three services: `redis` (published on 6379 so `load_test.py` can r
 | `load_test.py --endpoint jobs -n 20` | 11 accepted, 9 rejected with `503` at the queue cap (`MAX_QUEUE_DEPTH=10`), 0 errors; 10 primary answers, 1 backup after a fake 429; p50 49 s and p95 109 s, set by the simulated 5 RPM limit (fake API and the worker's `GEMINI_RPM=5`), not by real Gemini |
 | `docker compose down -v` | no containers or volumes left for the project |
 
-Not covered in CI: a real Gemini key and the browser WebSocket test, both moved to the deployment step.
+Not covered in CI: a real Gemini key and the browser WebSocket test. Both were checked on the live deployment (section 14).
 
-**Building for Cloud Run (Part 3):** build with `docker build --platform linux/amd64 -t tennisbot .`. Apple Silicon Macs build `arm64` images by default, and Cloud Run runs `amd64`.
+**Building locally for another platform:** Apple Silicon Macs build `arm64` images by default, while Cloud Run runs `amd64`. Use `docker build --platform linux/amd64 -t tennisbot .` if you build locally. The deploy below builds in the cloud instead, so it doesn't need this.
+
+### Deploy to Cloud Run
+
+Results and decisions are in section 14. Replace the `<...>` placeholders. The two secrets must already exist in Secret Manager: create them yourself and never put their values on the command line. Use `rediss://` for Upstash.
+```
+gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com secretmanager.googleapis.com
+gcloud iam service-accounts create tennis-bot-run --display-name="TennisRulesBot Cloud Run"
+gcloud secrets add-iam-policy-binding <gemini-secret> --member=serviceAccount:tennis-bot-run@<project>.iam.gserviceaccount.com --role=roles/secretmanager.secretAccessor
+gcloud secrets add-iam-policy-binding <redis-secret>  --member=serviceAccount:tennis-bot-run@<project>.iam.gserviceaccount.com --role=roles/secretmanager.secretAccessor
+
+gcloud run deploy tennis-rules-bot --source . --region europe-west2 \
+  --allow-unauthenticated --service-account tennis-bot-run@<project>.iam.gserviceaccount.com \
+  --memory 1Gi --cpu 1 --min-instances 0 --max-instances 2 --timeout 900 \
+  --set-secrets GOOGLE_API_KEY=<gemini-secret>:latest,REDIS_URL=<redis-secret>:latest \
+  --set-env-vars JOBS_ENABLED=0,ENABLE_DOCS=0,RATE_LIMIT_PER_MIN=10,DAILY_LLM_CAP=15
+
+# then allow the service's own URLs on /ws (^@^ makes gcloud split on @, keeping the comma in the value)
+gcloud run services update tennis-rules-bot --region europe-west2 \
+  --update-env-vars "^@^ALLOWED_ORIGINS=<url-1>,<url-2>"
+```
+Run it from the repo root. `.gcloudignore` keeps `.env`, the venv and gitignored files out of the upload, and `gcloud meta list-files-for-upload .` shows what would be sent. Take the service down with `gcloud run services delete tennis-rules-bot --region europe-west2`, and delete the image in the `cloud-run-source-deploy` Artifact Registry repo.
 
 ### Run without Docker
 
