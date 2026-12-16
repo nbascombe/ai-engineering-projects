@@ -66,6 +66,13 @@ jobs:
           curl -fsS "$BASE/health" > /dev/null
           docker compose logs api | grep '\[config\]'
 
+      - name: GET / redirects to the chat page
+        run: |
+          headers=$(curl -sS -o /dev/null -D - "$BASE/")
+          echo "$headers"
+          echo "$headers" | head -1 | grep -q ' 307'
+          echo "$headers" | grep -qi '^location: /static/websocket_client.html'
+
       - name: /output, then the same question again (cache hit)
         run: |
           q='{"content": "What is a tiebreak?"}'

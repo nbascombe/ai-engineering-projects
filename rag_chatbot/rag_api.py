@@ -8,7 +8,7 @@ import time
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Response, Request
 from pydantic import BaseModel, Field, field_validator
 from contextlib import asynccontextmanager
-from fastapi.responses import StreamingResponse, JSONResponse
+from fastapi.responses import StreamingResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 import redis.asyncio as redis
 import asyncio
@@ -326,6 +326,11 @@ async def generate_tokens(question):
     if chunks_string and served_tier == 0 and not midstream_failed and guardrail_ok:
         _cache_in_background(cache_key, chunks_string, 6000)
         _cache_in_background(make_stale_key(question.content), chunks_string, STALE_TTL_S)
+
+# HEAD as well as GET: FastAPI's @app.get doesn't answer HEAD (405), and curl -I sends HEAD.
+@app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
+async def root():
+    return RedirectResponse("/static/websocket_client.html", status_code=307)
 
 @app.get("/health")
 async def health():

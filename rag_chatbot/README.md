@@ -935,19 +935,20 @@ Why history stores questions instead of prompts, why a sliding window, why merge
 
 ## 14. Deployment - Cloud Run
 
-**Live:** [chat](https://tennis-rules-bot-2bfewy247q-nw.a.run.app/static/websocket_client.html), and `/output` on the same host for the HTTP API. Real Gemini answers, limited to 10 requests per minute per IP and 15 cache-missed questions a day in total. The service scales to zero, so the first request after a quiet spell takes about 15 s.
+**Live:** [chat](https://tennis-rules-bot-2bfewy247q-nw.a.run.app), and `/output` on the same host for the HTTP API. Real Gemini answers, limited to 10 requests per minute per IP and 15 cache-missed questions a day in total. The service scales to zero, so the first request after a quiet spell takes about 15 s.
 
 **Problem:** The containerised stack ("Run with Docker" below) only ran on a laptop or in CI with the fake LLM. A public URL needs real answers on a free-tier quota of about 20 Gemini calls a day, a £0 budget, and protection from anyone on the internet.
 **Approach:** Deployed the same Dockerfile to Cloud Run (`europe-west2`) with `gcloud run deploy --source .`, so Cloud Build builds the image in the cloud (965 MB, 199 MB compressed in Artifact Registry). Redis is Upstash (free tier, TLS). The Gemini key and Redis URL are Secret Manager references, readable only by a dedicated service account. The key belongs to a project with no billing, so it can't be charged. Cost guards: scale to zero, at most 2 instances of 1 vCPU and 1 GiB, a 15-minute request timeout, `DAILY_LLM_CAP=15` and a spend cap. `/jobs` and `/docs` are off, `ALLOWED_ORIGINS` lists the service's URLs, and no worker runs. The commands are under "Deploy to Cloud Run" below.
 **Outcome:** Every check below behaved as designed, using 3 real Gemini calls (the guardrail row includes a known limitation). Expected cost at demo traffic is £0 a month: one image under the 0.5 GB Artifact Registry free allowance, and Cloud Run well inside its free tier. The first deploy failed twice on the Redis secret's value, not on the code. First the value had no valid scheme: the app crashed on import, and Cloud Run reported only "failed to listen on PORT=8080". Then it used `redis://` instead of `rediss://`, and Upstash dropped the connection. `/health` passed throughout, because it doesn't touch Redis. The revision logs showed both causes.
 
-| Check (2026-12-15, live service) | Result |
+| Check (live service, December 2026) | Result |
 |---|---|
 | [real Gemini] `/output` cache miss, then the same question | 1.94 s, then 0.34 s from the cache, with one model call in the logs. The background cache write completed even though Cloud Run throttles CPU after a response |
 | [real Gemini] WebSocket chat in the browser | The answer streamed |
 | [real Gemini] Adversarial prompt (JSON format hijack, Q2) | The validator flagged the leak and it wasn't cached, but it still reached the client: the known streaming limitation (section 9, [ADR 0004](../docs/adr/0004-validate-completed-output.md)) |
 | 9 KB POST / 600-character question | `413` / `422` |
 | `/docs`, `/openapi.json`, `/redoc`, `/jobs` | `404` |
+| `GET /` | `307` redirect to the chat page (`/static/websocket_client.html`) |
 | 12 quick cached requests | Ten `200`, then `429` with `Retry-After: 60` |
 | 11 requests, each with a different fake `X-Forwarded-For` | The 11th got `429`. The Redis key held the real client IP, and no key existed for the fake ones |
 | WebSocket from another origin / with no origin | `403` / `403` |
@@ -967,8 +968,7 @@ Rows without [real Gemini] were answered from the cache or rejected before reach
 
 - The guardrail can't stop the first leak on a streamed answer (section 9). The system prompt holds no secrets.
 - The daily cap is global: one user can use all 15 questions, and everyone else gets the cap message until midnight UTC.
-- Cold starts take about 15 s, mostly container start and imports (LangChain, Chroma, the Gemini SDK). Lazy imports or Cloud Run's startup CPU boost might help. Neither has been measured.
-- `GET /` returns 404. The chat is at `/static/websocket_client.html` until a redirect is added.
+- Cold starts take about 15 s, mostly container start and imports (LangChain, Chroma, the Gemini SDK). That figure was measured with Cloud Run's startup CPU boost already on, so the next thing to try is lazy imports, which haven't been measured.
 - Deploys are manual, and old images in Artifact Registry aren't cleaned up yet.
 
 ### Concepts covered
@@ -1044,7 +1044,7 @@ gcloud run deploy tennis-rules-bot --source . --region europe-west2 \
 gcloud run services update tennis-rules-bot --region europe-west2 \
   --update-env-vars "^@^ALLOWED_ORIGINS=<url-1>,<url-2>"
 ```
-Run it from the repo root. `.gcloudignore` keeps `.env`, the venv and gitignored files out of the upload, and `gcloud meta list-files-for-upload .` shows what would be sent. Take the service down with `gcloud run services delete tennis-rules-bot --region europe-west2`, and delete the image in the `cloud-run-source-deploy` Artifact Registry repo.
+Run it from the repo root. `.gcloudignore` keeps `.env`, the venv and gitignored files out of the upload, and `gcloud meta list-files-for-upload .` shows what would be sent. To ship a code change later, `gcloud run deploy tennis-rules-bot --source . --region europe-west2` is enough: the new revision keeps the env vars, secrets, service account and scaling settings. Take the service down with `gcloud run services delete tennis-rules-bot --region europe-west2`, and delete the image in the `cloud-run-source-deploy` Artifact Registry repo.
 
 ### Run without Docker
 
