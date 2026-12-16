@@ -1,0 +1,212 @@
+# Deploy rag_chatbot to Cloud Run on every merge to main that changes the app.
+#
+# Keyless: GitHub signs in to Google Cloud with Workload Identity Federation (OIDC).
+# The identity provider only accepts this workflow file on main in this repo, so a
+# branch or another workflow can't deploy. No key or secret is stored in GitHub;
+# the IDs below are repository variables (Settings > Secrets and variables > Actions).
+#
+# A bad build never takes traffic: the new revision is deployed with no traffic and
+# a "candidate" tag, smoke-tested on its own URL, and only then given 100%. If the
+# smoke test fails, traffic stays on the previous revision and the job fails.
+# The smoke test never calls Gemini, so the daily cap and quota are untouched.
+name: "rag_chatbot: deploy to Cloud Run"
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "rag_chatbot/**"
+      - "Dockerfile"
+      - ".dockerignore"
+      - "requirements.txt"
+      - ".gcloudignore"
+      - ".github/workflows/rag-chatbot-deploy.yml"
+      - "!**/*.md"
+  workflow_dispatch:
+    inputs:
+      break_smoke_test:
+        description: "Drill: point the /health check at a missing path, so the smoke test fails and traffic must stay put"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write   # lets the job request GitHub's OIDC token for Workload Identity Federation
+
+# One deploy at a time; a second waits instead of cancelling one halfway.
+concurrency:
+  group: rag-chatbot-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      REGION: ${{ vars.GCP_REGION }}
+      SERVICE: ${{ vars.CLOUD_RUN_SERVICE }}
+      BUILD_SA: ${{ vars.GCP_BUILD_SA }}
+      BREAK_SMOKE_TEST: ${{ inputs.break_smoke_test }}   # empty on push events
+    defaults:
+      run:
+        shell: bash   # -eo pipefail: any failing command fails the step
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false   # nothing here pushes to git
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install requirements
+        run: pip install -r requirements.txt
+
+      - name: Offline validator check (no API calls)
+        run: python -m rag_chatbot.check_validator
+
+      - name: Sign in to Google Cloud (Workload Identity Federation)
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOYER_SA }}
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+
+      - uses: google-github-actions/setup-gcloud@v3
+
+      - name: Record the revision serving traffic now
+        id: before
+        run: |
+          gcloud run services describe "$SERVICE" --region "$REGION" --project "$PROJECT_ID" \
+            --format=json > before.json
+          python3 - <<'EOF' >> "$GITHUB_OUTPUT"
+          import json
+          svc = json.load(open("before.json"))
+          live = [t for t in svc["status"].get("traffic", []) if t.get("percent")]
+          print("traffic=" + ", ".join(f'{t["revisionName"]}={t["percent"]}%' for t in live))
+          print("revision=" + (live[0]["revisionName"] if len(live) == 1 else ""))
+          EOF
+          cat "$GITHUB_OUTPUT"
+
+      # Short form: keeps env vars, secrets, service account and scaling settings.
+      - name: Deploy the new revision with no traffic, tagged candidate
+        run: |
+          gcloud run deploy "$SERVICE" --source . --region "$REGION" --project "$PROJECT_ID" \
+            --no-traffic --tag candidate \
+            --build-service-account "$BUILD_SA" \
+            --quiet
+
+      - name: Find the candidate revision and its URL
+        id: candidate
+        run: |
+          gcloud run services describe "$SERVICE" --region "$REGION" --project "$PROJECT_ID" \
+            --format=json > after.json
+          python3 - <<'EOF' >> "$GITHUB_OUTPUT"
+          import json
+          svc = json.load(open("after.json"))
+          [t] = [t for t in svc["status"]["traffic"] if t.get("tag") == "candidate"]
+          print("revision=" + t["revisionName"])
+          print("url=" + t["url"])
+          EOF
+          cat "$GITHUB_OUTPUT"
+
+      - name: Smoke test the candidate (no Gemini calls)
+        env:
+          BASE: ${{ steps.candidate.outputs.url }}
+          REVISION: ${{ steps.candidate.outputs.revision }}
+          LIVE_REVISION: ${{ steps.before.outputs.revision }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          test "$REVISION" != "$LIVE_REVISION" || fail "candidate $REVISION is already the live revision: nothing new was deployed"
+
+          health=/health
+          if [ "$BREAK_SMOKE_TEST" = "true" ]; then
+            health=/does-not-exist
+            echo "::warning::break_smoke_test is on: checking $health, so this run must fail"
+          fi
+
+          # /health is 200 (retry for ~90 s: the first request may hit a cold start)
+          for i in $(seq 1 18); do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 30 "$BASE$health" || true)
+            echo "attempt $i: $health $code"
+            [ "$code" = "200" ] && break
+            sleep 5
+          done
+          [ "$code" = "200" ] || fail "$health returned $code"
+
+          # / is a 307 to the chat page
+          read -r code location < <(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' "$BASE/")
+          [ "$code" = "307" ] || fail "/ returned $code, expected 307"
+          [ "$location" = "$BASE/static/websocket_client.html" ] || fail "/ redirected to '$location', not the chat page"
+          echo "/ 307 -> $location"
+
+          # The chat page is 200
+          code=$(curl -sS -o /dev/null -w '%{http_code}' "$BASE/static/websocket_client.html")
+          [ "$code" = "200" ] || fail "chat page returned $code"
+          echo "chat page 200"
+
+          # A 9 KB POST is rejected with 413 before it reaches the model
+          python3 -c 'import json; print(json.dumps({"content": "x" * 9000}))' > big.json
+          code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$BASE/output" \
+            -H 'Content-Type: application/json' --data-binary @big.json)
+          [ "$code" = "413" ] || fail "9 KB POST returned $code, expected 413"
+          echo "9 KB POST 413"
+
+      - name: Move 100% of traffic to the candidate
+        id: promote
+        env:
+          REVISION: ${{ steps.candidate.outputs.revision }}
+        run: |
+          gcloud run services update-traffic "$SERVICE" --region "$REGION" --project "$PROJECT_ID" \
+            --to-revisions "$REVISION=100" --quiet
+
+      - name: Check the live URL and print it
+        env:
+          REVISION: ${{ steps.candidate.outputs.revision }}
+          PREVIOUS: ${{ steps.before.outputs.traffic }}
+        run: |
+          url=$(gcloud run services describe "$SERVICE" --region "$REGION" --project "$PROJECT_ID" \
+            --format='value(status.url)')
+          code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 30 "$url/health")
+          echo "live: $url  /health $code  revision $REVISION"
+          {
+            echo "### Deployed $REVISION"
+            echo "- Live: $url (/health $code)"
+            echo "- Previous traffic: $PREVIOUS"
+            echo "- Roll back: \`gcloud run services update-traffic $SERVICE --region $REGION --to-revisions <previous>=100\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          [ "$code" = "200" ] || { echo "::error::live /health returned $code after the traffic move; roll back by hand (see the summary)"; exit 1; }
+
+      - name: On failure, take the candidate tag off and show where traffic is
+        if: failure() && steps.candidate.outputs.revision != ''
+        env:
+          REVISION: ${{ steps.candidate.outputs.revision }}
+          PREVIOUS: ${{ steps.before.outputs.traffic }}
+          PROMOTE_OUTCOME: ${{ steps.promote.outcome }}   # success, failure, or empty/skipped if it never ran
+        run: |
+          # The tag gives the failed revision its own public URL; removing it leaves the
+          # revision unreachable. The next deploy adds the tag to its own revision.
+          gcloud run services update-traffic "$SERVICE" --region "$REGION" --project "$PROJECT_ID" \
+            --remove-tags candidate --quiet
+          now=$(gcloud run services describe "$SERVICE" --region "$REGION" --project "$PROJECT_ID" \
+            --format='value(status.traffic)')
+          if [ "$PROMOTE_OUTCOME" = "success" ]; then
+            heading="Deploy failed AFTER traffic moved to $REVISION: check the live service, roll back by hand if needed"
+            echo "::error::$heading"
+          else
+            heading="Deploy failed: traffic NOT moved to $REVISION (traffic step: ${PROMOTE_OUTCOME:-not run})"
+          fi
+          echo "$heading"
+          echo "candidate tag removed from $REVISION"
+          echo "traffic before: $PREVIOUS"
+          echo "traffic now:    $now"
+          {
+            echo "### $heading"
+            echo "- Traffic before: $PREVIOUS"
+            echo "- Traffic now: \`$now\`"
+            echo "- Roll back: \`gcloud run services update-traffic $SERVICE --region $REGION --to-revisions <previous>=100\`"
+          } >> "$GITHUB_STEP_SUMMARY"
