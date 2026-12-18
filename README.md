@@ -25,144 +25,85 @@ TennisRulesBot is a RAG (retrieval-augmented generation) chatbot for the officia
 
 ## Projects
 
-### 1. Basic Chatbot (`basic_chatbot.py`)
-**Problem:** What does a working LLM API call look like.
-**Approach:** Interactive terminal loop that takes user input, sends it to Gemini 2.5 Flash, and prints the response. Includes basic error handling with a one-time retry on API failure.
-**Outcome:** A working baseline confirming API integration, key management, and response structure - now also resilient to a single transient API failure without crashing the session.
+Numbered in the order I built them, grouped by what they are.
 
-**Concepts covered:**
-- Gemini API integration
-- Secure API key management with environment variables
-- Stateless LLM calls
-- Terminal input loop
-- Basic retry on failure
+| # | Project | What it shows | ADR |
+|---|---|---|---|
+| 1 | [Basic Chatbot](#1-basic-chatbot-basic_chatbotpy) | A stateless LLM call with a retry |  |
+| 2 | [Tennis Analyst Bot](#2-tennis-analyst-bot-tennis_analyst_botpy) | Stateful chat with validated structured JSON output |  |
+| 3 | [RAG Foundation](#3-rag-foundation-rag_foundation) | Embeddings, vector storage and semantic search |  |
+| 4 | [TennisRulesBot CLI](#4-tennisrulesbot-cli-rag_chatbotrag_chatbotpy) | A full RAG pipeline with a persistent vector store | [0001](docs/adr/0001-rag-over-fine-tuning.md) |
+| 5 | [FastAPI Chatbot](#5-fastapi-chatbot-fastapi_chatbotpy) | An LLM behind an async HTTP endpoint with Pydantic validation |  |
+| 6 | [TennisRulesBot API](#6-tennisrulesbot-api-rag_chatbotrag_apipy) | Async `/output` with versioned Redis caching, environment-based config and public-URL limits | [0002](docs/adr/0002-retrieve-k8-not-k3.md) |
+| 7 | [TennisRulesBot WebSocket](#7-tennisrulesbot-websocket-rag_chatbotrag_apipy---ws) | Streaming chat with per-connection history |  |
+| 8 | [Tennis Tool Agent](#8-tennis-tool-agent-tennis_tool_agentpy) | Three tools (live weather, set scoring, document lookup) in a bounded ReAct loop | [0007](docs/adr/0007-tools-bounded-loop-alongside-rag.md) |
+| 9 | [LangSmith Tracing](#9-langsmith-tracing-rag_chatbotrag_apipy) | Tracing that separates retrieval failures from generation failures |  |
+| 10 | [Eval Harness](#10-eval-harness-rag_chatboteval_ragpy) | Retrieval and generation scored separately; drove the k=3 to k=8 decision | [0002](docs/adr/0002-retrieve-k8-not-k3.md) |
+| 11 | [Structured LLM Call Logging](#11-structured-llm-call-logging-rag_chatbotrag_commonpy) | A JSONL record of every LLM call: latency, tokens, tier and guardrail result |  |
+| 12 | [Fallback Model Chain](#12-fallback-model-chain-rag_chatbotfallbackpy-rag_chatbotrag_apipy) | Primary, backup, stale-cache and degraded tiers | [0003](docs/adr/0003-fallback-chain-before-first-token.md) |
+| 13 | [Guardrails](#13-guardrails-prompt-injection-testing-and-output-validation-rag_chatbotrag_commonpy-rag_chatbotrag_apipy) | Prompt-injection red-teaming and output validation | [0004](docs/adr/0004-validate-completed-output.md) |
+| 14 | [Task Queue](#14-task-queue-for-llm-calls-rag_chatbotworker_taskspy-rag_chatbotrag_apipy) | Queued, rate-limited LLM calls with RQ | [0005](docs/adr/0005-queue-shared-limiter-depth-cap.md) |
+| 15 | [Load Simulation](#15-load-simulation-fake_llmpy-load_testpy-reset_simpy) | 100 users against a fake Gemini that enforces the real rate limit | [0005](docs/adr/0005-queue-shared-limiter-depth-cap.md) |
+| 16 | [Conversation History Trimming](#16-conversation-history-trimming-rag_chatbotrag_apipy---ws) | A sliding-window history that doesn't store retrieved context | [0006](docs/adr/0006-ws-history-questions-not-context.md) |
+| 17 | [Live Deployment on Cloud Run](#17-live-deployment-on-cloud-run-dockerfile-gcloudignore) | A Docker stack tested in CI, live on Cloud Run, deployed automatically without a stored key | [0008](docs/adr/0008-host-on-cloud-run-with-upstash.md), [0009](docs/adr/0009-keyless-no-traffic-deploys.md) |
 
----
+### TennisRulesBot
 
-### 2. Tennis Analyst Bot (`tennis_analyst_bot.py`)
-**Problem:** LLM responses are free text by default, which breaks any downstream code that needs to parse or act on them.
-**Approach:** A conversational AI tennis analyst that maintains context across multiple 
-messages, responding within a defined persona. Added a system prompt enforcing a strict JSON schema, typed field validation, and a retry-then-fallback chain for when the model ignores the instruction.
-**Outcome:** Every response reliably returns structured JSON with `answer`, `players_mentioned`, `related_topics`, and `is_tennis_related` fields - parseable without special-casing, and graceful when validation fails.
+The main project. Each entry is a summary: the full Problem, Approach, Outcome and limits are in the linked section of [`rag_chatbot/README.md`](rag_chatbot/README.md).
 
-**Concepts covered:**
-- Stateful conversation management with chat sessions
-- System prompts to control model behaviour and personality
-- Structured outputs - forcing the model to return a consistent JSON schema
-- JSON validation and schema enforcement with typed field checking
-- Retry on parse failure, fall back to raw text
-- The difference between stateless calls and conversational memory
+#### 4. TennisRulesBot CLI (`rag_chatbot/rag_chatbot.py`)
+**Problem:** LLMs answer precise rules questions confidently and wrongly.
+**Outcome:** A full RAG pipeline over the 2026 ITF Rules of Tennis PDF (1,200-character chunks, persistent ChromaDB) that answers only from retrieved context and refuses out-of-scope questions. - [section 1](rag_chatbot/README.md#1-cli---rag_chatbotpy)
 
-**Response schema:**
-```json
-{
-    "answer": "string",
-    "players_mentioned": ["array of strings"],
-    "related_topics": ["array of strings"],
-    "is_tennis_related": true
-}
-```
+#### 6. TennisRulesBot API (`rag_chatbot/rag_api.py`)
+**Problem:** The CLI serves one person in one terminal, and nothing else can call it.
+**Outcome:** An async FastAPI service with Redis cache-aside caching (a hit takes about 0.05s against about 3s for a miss), ready for a public URL with a per-IP rate limit, a daily cap and a length limit. - [sections 2](rag_chatbot/README.md#2-api---rag_apipy), [4](rag_chatbot/README.md#4-caching---cache-aside-pattern-on-the-http-api-output-only-not-ws) and [13](rag_chatbot/README.md#13-preparing-for-a-public-deployment)
 
-**Why structured outputs matter:**
-At scale, downstream code reads LLM responses - not humans. Free text breaks 
-parsers unpredictably. A consistent schema means reliable parsing, structured 
-logging, and code that can make decisions based on response fields.
+#### 7. TennisRulesBot WebSocket (`rag_chatbot/rag_api.py` - `/ws`)
+**Problem:** `/output` has no conversational memory, and the client waits for the whole answer.
+**Outcome:** A streaming `/ws` chat with per-connection history, timed with two concurrent connections to confirm one client never blocks another. Identical questions with identical retrieved context still produced contradictory conclusions. - [section 3](rag_chatbot/README.md#3-websocket---ws-endpoint-in-rag_apipy)
 
----
+#### 9. LangSmith Tracing (`rag_chatbot/rag_api.py`)
+**Problem:** I judged the pipeline only by its final answer, so I couldn't tell whether retrieval, generation or the cache caused a bad or slow one.
+**Outcome:** Nested traces found a cache bug (chunks joined mid-word) and showed an incomplete answer was a retrieval ranking failure, not a hallucination. - [section 5](rag_chatbot/README.md#5-observability---langsmith-tracing-on-output)
 
-### 3. RAG Foundation (`rag_foundation/`)
-**Problem:** LLMs can only answer from what they were trained on - they have no access to private or updated documents.
-**Approach:** Embedded 10 tennis documents using Gemini Embedding 001, stored them in ChromaDB, and built a retrieval function that finds the most semantically relevant documents for any question.
-**Outcome:** Given "Who is the best tennis player on clay?", the system returns the Nadal document ahead of all others - retrieval by meaning, not keyword matching. This is the component that makes RAG work.
+#### 10. Eval Harness (`rag_chatbot/eval_rag.py`)
+**Problem:** I was eyeballing answers, so I couldn't say how often the bot was right or whether a failure came from retrieval or generation.
+**Outcome:** Retrieval and generation scored separately on 15 dev and 15 held-out questions. Every k=3 failure was a retrieval failure, and k=8 took held-out answers from 13/15 to 15/15 for about 2.1x the tokens. - [section 6](rag_chatbot/README.md#6-evaluation---eval-harness-for-tennisrulesbot), [ADR 0001](docs/adr/0001-rag-over-fine-tuning.md), [ADR 0002](docs/adr/0002-retrieve-k8-not-k3.md)
 
-**Concepts covered:**
-- Text embeddings - converting meaning into vectors of numbers
-- Vector similarity search - finding documents by meaning, not keywords
-- ChromaDB - storing and querying embeddings locally
-- Separating the embed step from the storage step for model flexibility
+#### 11. Structured LLM Call Logging (`rag_chatbot/rag_common.py`)
+**Problem:** LangSmith's free tier caps and expires traces, so there was no durable record of what each call cost or returned.
+**Outcome:** One JSON line per real LLM call. It measured k=3 against k=8 (mean total tokens 1,073 vs 2,539) and showed thinking tokens outnumber visible output by about 7x. - [sections 7](rag_chatbot/README.md#7-structured-logging---rag_commonlog_llm_call) and [6](rag_chatbot/README.md#6-evaluation---eval-harness-for-tennisrulesbot)
 
-**Why this matters:**
-This is the retrieval step that makes RAG work. Instead of relying on what the
-LLM was trained on, you retrieve relevant context first and pass it in. The next step
-is to pass the retrieved documents to an LLM as context to generate an answer.
+#### 12. Fallback Model Chain (`rag_chatbot/fallback.py`, `rag_chatbot/rag_api.py`)
+**Problem:** With one model, any rate limit, server error or hung call became a failed request.
+**Outcome:** Primary, backup, stale-cache and degraded tiers, each forced with `FORCE_FAIL` and checked in the log. Real 503, timeout and 429 errors were served by the backup, which scored 15/15 on the held-out set. - [section 8](rag_chatbot/README.md#8-reliability---fallback-model-chain-on-output), [ADR 0003](docs/adr/0003-fallback-chain-before-first-token.md)
 
----
+#### 13. Guardrails: Prompt Injection Testing and Output Validation (`rag_chatbot/rag_common.py`, `rag_chatbot/rag_api.py`)
+**Problem:** Reframed as a log-parsing task, a request for the system prompt got it back verbatim on `/output` and `/ws`.
+**Outcome:** 4 of 7 attack prompts leaked at baseline. `validate_output` flagged 16 of 122 cases offline with no false positives or misses, and flagged answers are no longer cached. On streaming paths the first leak still reaches the client. - [section 9](rag_chatbot/README.md#9-guardrails---system-prompt-leak-testing-and-output-validation), [ADR 0004](docs/adr/0004-validate-completed-output.md)
 
-### 4. TennisRulesBot CLI (`rag_chatbot/rag_chatbot.py`)
-**Problem:** LLMs hallucinate confidently when asked about specific rule details they weren't trained on precisely.
-**Approach:** Full RAG (Retrieval Augmented Generation) pipeline over the official 2026 ITF Rules of Tennis PDF. Document loaded, chunked at 1200 chars, embedded, stored persistently in ChromaDB, with the LLM instructed to answer only from retrieved context.
-**Outcome:** Answers rules questions grounded in the document; correctly refuses out-of-scope questions ("Where can I play baseball?") rather than hallucinating. Loads in under a second on subsequent runs via persistent vector store - no re-embedding needed.
- 
-**Concepts covered:**
-- RAG pipeline end to end - load, chunk, embed, store, retrieve, generate
-- LangChain document loaders and text splitters
-- Persistent vector storage with ChromaDB
-- Retrieval grounding - LLM answers only from retrieved context
-- Rate limit handling with controlled embedding throughput
-- Failed index builds clean up after themselves: if embedding fails part way, the partial collection is deleted so the next run rebuilds instead of silently serving a half-built index
-- The limits of RAG - retrieval quality depends on source document terminology
+#### 14. Task Queue for LLM Calls (`rag_chatbot/worker_tasks.py`, `rag_chatbot/rag_api.py`)
+**Problem:** A burst of requests all hit a 5-per-minute API at once, and more workers alone can't raise the primary model's rate limit.
+**Outcome:** `POST /jobs` returns a job ID in 0.03 to 0.05s, a shared Redis limiter spaces the model calls, and a depth cap returns `503` instead of accepting work that won't finish. - [section 10](rag_chatbot/README.md#10-task-queue---queued-llm-calls-with-rq-post-jobs-get-jobsid), [ADR 0005](docs/adr/0005-queue-shared-limiter-depth-cap.md)
 
-**Why this matters:**
-Combines every concept from the previous projects into one working system.
-The LLM is grounded in a real document and will say so when it cannot answer,
-rather than hallucinating.
+#### 15. Load Simulation (`fake_llm.py`, `load_test.py`, `reset_sim.py`)
+**Problem:** I didn't know what 100 simultaneous users would break, and the real free tier can't take that load.
+**Outcome:** Against a fake Gemini that enforces the real limit: no queue gave 90 of 100 degraded answers behind a 0% HTTP error rate, one worker kept every accepted job on the primary, and ten workers answered all 100 but pushed 39 onto the backup. - [section 11](rag_chatbot/README.md#11-load-simulation---100-simultaneous-users-with-and-without-the-queue), [ADR 0005](docs/adr/0005-queue-shared-limiter-depth-cap.md)
+
+#### 16. Conversation History Trimming (`rag_chatbot/rag_api.py` - `/ws`)
+**Problem:** `/ws` stored every turn's retrieved chunks in its history, so each prompt grew by about 2,000 tokens a turn.
+**Outcome:** A question/answer history with a sliding window cut prompt tokens over three turns from 12,987 to 6,755 (-48%). The follow-up regression it caused was fixed by also retrieving for the previous question (+18%). - [section 12](rag_chatbot/README.md#12-conversation-history---trimming-ws-context-growth), [ADR 0006](docs/adr/0006-ws-history-questions-not-context.md)
+
+#### 17. Live Deployment on Cloud Run (`Dockerfile`, `.gcloudignore`)
+**Problem:** The chatbot only ran on a laptop or in CI with a fake LLM.
+**Outcome:** Live on Cloud Run with real Gemini, Upstash Redis and Secret Manager, at an expected £0 a month. Every merge that changes the app is deployed without a stored key as a no-traffic candidate, and smoke-tested before it gets traffic. - [section 14](rag_chatbot/README.md#14-deployment---cloud-run), [ADR 0008](docs/adr/0008-host-on-cloud-run-with-upstash.md), [ADR 0009](docs/adr/0009-keyless-no-traffic-deploys.md)
 
 ---
 
-### 5. FastAPI Chatbot (`fastapi_chatbot.py`)
-**Problem:** A Python script calling an LLM directly can only be used by one person 
-in one place. A naive implementation, even wrapped in FastAPI, blocks a thread 
-per request, which doesn't scale.
-**Approach:** Wrapped the chatbot in a FastAPI POST endpoint with Pydantic request 
-validation. First as a sync function (FastAPI offloads to a thread pool), then updated 
-to async def with await client.aio.models.generate_content so the event loop isn't 
-blocked while Gemini processes.
-**Outcome:** A running HTTP service testable via Swagger at /docs, where concurrent 
-requests are handled on a single thread without blocking - no thread-per-request overhead.
+### Agents
 
-**Concepts covered:**
-- FastAPI endpoint structure and route decoration
-- Pydantic models for request validation
-- Health check endpoints
-- Testing APIs via Swagger UI
-- sync vs async endpoints - thread pool vs event loop
-- client.aio for non-blocking Gemini calls
-
----
-
-### 6. TennisRulesBot API (`rag_chatbot/rag_api.py`)
-**Problem:** The RAG chatbot from Project 4 only runs as a CLI script usable by one person, in one terminal, at a time. It can't be called by a frontend, another service, or anything outside that terminal session.
-**Approach:** Wrapped the same RAG pipeline as a FastAPI service. The ChromaDB collection is built once at startup via a `lifespan` context manager and shared through `app.state`. Pydantic validation strips and rejects empty or whitespace-only input. Unlike the CLI's persistent chat session, each request is answered statelessly, so no history is shared across callers. `/output` streams its answer and is async end to end (async embedding, the Chroma query via `asyncio.to_thread`, `client.aio` streaming). On top sits Redis cache-aside caching: repeat questions skip embedding, retrieval and generation, and cache writes are background tasks held in a set until they finish. Empty responses are never cached.
-**Outcome:** A running HTTP service returning grounded answers and refusing out-of-scope questions, testable via Swagger UI. A deliberately ambiguous follow-up ("is that the same in doubles?") confirmed that no history carries over between requests, as expected for a stateless design. A cache hit takes about 0.05s against about 3s for a miss (~64x, N=10, mean). Two simultaneous uncached requests finished in 1.87s and 2.74s, so they overlap rather than queue (one manual run, no sync baseline). Details: `rag_chatbot/README.md` sections 2 and 4. The API reads its Redis URL and limits from environment variables, with a per-IP rate limit, a daily cap and a question length limit, so it can run on a public URL (`rag_chatbot/README.md` section 13).
-
-**Concepts covered:**
-- Wrapping an existing RAG pipeline as a FastAPI service
-- Sharing expensive-to-build state (`app.state`) via `lifespan` startup/shutdown
-- Why blocking calls inside an `async def` route stall every other request, and how to remove them (async client, `asyncio.to_thread` for the Chroma query)
-- Pydantic request validation with a custom field validator
-- REST statelessness as a deliberate design tradeoff, not a limitation of AI APIs generally
-- Cache-aside pattern with Redis - normalised cache keys, TTL strategy for static source data, consuming a stream into a single cacheable value
-
-**Why this matters:**
-Same pipeline as Project 4, now reachable by any client over HTTP. The API retrieves 8 chunks per question (validated in Project 10), while the CLI still uses 3.
-
----
-
-### 7. TennisRulesBot WebSocket (`rag_chatbot/rag_api.py` - `/ws`)
-**Problem:** The stateless `/output` endpoint has no conversational memory, and the client waits for the full response rather than seeing tokens progressively.
-**Approach:** Added a `/ws` WebSocket endpoint with per-connection conversational memory, streaming tokens as they generate. It started as one persistent Gemini chat session per connection, and was later replaced by a plain question/answer history list with a sliding window (see Project 16).
-**Outcome:** A stateful, streaming chat endpoint verified against a minimal HTML/JS client. Confirmed empirically (two concurrent connections, timed) that the async fix prevents one client's request from blocking another's. Also surfaced a real finding along the way: identical questions with identical retrieved context can produce contradictory LLM conclusions.
-
-**Concepts covered:**
-- WebSocket lifecycle and `async def` requirements in FastAPI
-- Async vs sync SDK clients and event-loop blocking
-- Connection-scoped conversation state vs stateless REST design
-- Defensive handling of streamed chunks that may carry no text
-- Distinguishing concurrency bugs from LLM non-determinism through controlled testing
-
----
-
-### 8. Tennis Tool Agent (`tennis_tool_agent.py`)
+#### 8. Tennis Tool Agent (`tennis_tool_agent.py`)
 **Problem:** RAG grounds answers in static documents, but some questions need live data (rain at a London match), exact computation (who has won the set at 5-4), or a mix of both in one message. The model has to decide for itself when external code should run, and a single question can need more than one round of calls.
 **Approach:** Gave Gemini three tools through manual function calling: live weather (geocoding, then Open-Meteo), a deterministic set-score resolver, and a lookup over the stored player documents. Calls run in a bounded loop (`MAX_TOOL_ROUNDS = 5`) that feeds every tool result back until the model stops asking for tools. Tools return structured errors instead of raising, handler exceptions come back to the model as readable results, and a system instruction restricts scope to tennis.
 **Outcome:** The model calls a tool only when relevant, answers from its own knowledge when none applies, and recovers from an invalid location by asking a clarifying question. A deliberately three-part question ("Is the match in London going to be delayed, who's ahead at 5-4, and is Federer the GOAT?") fired weather and scoring in parallel, then exited cleanly, and the model correctly skipped the document lookup because Federer isn't in the stored documents. Building it exposed three bugs of mine (a one-hop loop, only the last parallel result kept, a misleading max-iterations message) and two opposite system-prompt failures (refusing everything, then refusing nothing). All checks were single manual runs, not an eval set. Decision, evidence and limits: [ADR 0007](docs/adr/0007-tools-bounded-loop-alongside-rag.md).
@@ -170,192 +111,60 @@ Same pipeline as Project 4, now reachable by any client over HTTP. The API retri
 **RAG vs tool use**
 Both give the model information it wasn't trained on, but they differ in who decides. In RAG (Projects 4 and 6) my code always retrieves. In tool use the model decides whether to call a function and with what arguments, and my code runs it. RAG suits a large, mostly static document that most questions need (the rules PDF). Tools suit live data (weather), exact computation (`resolve_set_score`) and actions with side effects. RAG fails silently when the right chunk isn't retrieved; tool use fails in the loop (wrong tool, bad arguments, endless calling), which I handle with structured error results and a cap of 5 rounds. Full reasoning, alternatives and limits: [ADR 0007](docs/adr/0007-tools-bounded-loop-alongside-rag.md) and [ADR 0001](docs/adr/0001-rag-over-fine-tuning.md).
 
-**Concepts covered:**
-- Manual function calling / tool use with the Gemini SDK
+**What I learned:**
+- The ReAct pattern implemented as a bounded loop (`for i in range(5)`), not just described conceptually
 - Testing tool-selection behaviour deliberately - confirming the model calls a tool when relevant, doesn't when it isn't, and can answer from its own knowledge when no tool applies
 - Structured, model-readable error responses from a tool function rather than raised exceptions
-- Geocoding as a two-step resolution (name → coordinates → data) before an external API call
-- The difference between a system prompt describing capabilities vs. restricting scope, and why the two aren't the same instruction
-- Building a fully deterministic, network-free tool (set scoring) and testing it against enumerated edge cases, versus an I/O-bound tool (weather) that can only be spot-checked, versus a local-retrieval tool (document lookup) that depends on data coverage
-- Translating a written rule into boundary conditions on the inputs, rather than a lookup table of specific cases seen during testing
-- The ReAct pattern implemented as a bounded loop (`for i in range(5)`), not just described conceptually
 - Diagnosing a multi-hop tool-calling limitation by inspecting a response's `function_calls` rather than assuming the model chose wrong
-- When to use RAG vs tool use: who decides to retrieve, which failure modes each has, and how they overlap
 
 ---
 
-### 9. LangSmith Tracing (`rag_chatbot/rag_api.py`)
-**Problem:** The RAG API had several internal steps and I could only judge it by its final answers, so I couldn't tell whether a bad or slow answer came from retrieval, generation or the cache.
-**Approach:** Added LangSmith tracing: a wrapped Gemini client plus `@traceable` decorators on the request, retrieval and embedding steps, producing a nested trace per request.
-**Outcome:** Found a cache bug (chunks joined mid-word) and diagnosed an incomplete-answer problem as a retrieval ranking failure (the definition chunk sat outside the top 3, later measured at 6th by the eval harness's `--ranks`; see `rag_chatbot/README.md` sections 5 and 6), not a hallucination. Retrieval time was dominated by the embedding call, not the vector search. Details in `rag_chatbot/README.md`, section 5.
+### Foundations
 
-**Concepts covered:**
-- Traces and runs, and mapping a pipeline onto them
-- Instrumenting a framework-free pipeline
-- Distinguishing retrieval failures from generation failures
-- Context recall vs faithfulness
+Smaller projects that built up the pieces TennisRulesBot uses.
 
----
+#### 1. Basic Chatbot (`basic_chatbot.py`)
+**Problem:** What does a working LLM API call look like?
+**Outcome:** A terminal chat loop over Gemini 2.5 Flash, with the API key in an environment variable, that survives a single transient API failure with a one-time retry.
 
-### 10. Eval Harness (`rag_chatbot/eval_rag.py`)
-**Problem:** I was judging the RAG bot by eyeballing answers, so I couldn't say how often it was right or whether a failure came from retrieval or generation.
-**Approach:** An eval harness over 15 hand-written dev questions, plus a separate 15-question held-out set (`--eval-set`), that scores retrieval (does the right chunk reach the model?) and generation (is the answer right?) separately. It reuses the production pipeline code, treats API errors as errors not failures, and caches answers so quota-limited reruns only pay for what is missing. Saved reports can be re-scored with `--rescore` after a check is tightened.
-**Outcome:** At the production setting (k=3), retrieval hit 9/13 and answers scored 11/15 on two runs, and every failure traced back to retrieval. At k=8, retrieval hit 13/13 and answers 15/15 on two runs, with both refusals intact, for about 2.1x to 2.4x the total tokens. I confirmed this on 15 new held-out questions against a decision rule fixed beforehand (retrieval 11/13 to 13/13, answers 13/15 to 15/15), and the API now retrieves 8 chunks. Reading raw answers also exposed a false pass in my own keyword check, which I tightened and re-scored. Details: `rag_chatbot/README.md` section 6; decisions: [ADR 0001](docs/adr/0001-rag-over-fine-tuning.md), [ADR 0002](docs/adr/0002-retrieve-k8-not-k3.md).
+#### 2. Tennis Analyst Bot (`tennis_analyst_bot.py`)
+**Problem:** LLM responses are free text by default, which breaks any downstream code that needs to parse or act on them.
+**Outcome:** A stateful tennis-analyst chat whose every response is validated JSON (`answer`, `players_mentioned`, `related_topics`, `is_tennis_related`), with a retry and then a raw-text fallback when the model ignores the schema.
 
-**Concepts covered:**
-- Separating retrieval metrics from generation metrics
-- Designing an eval set for coverage and avoiding tuning to the test set
-- Validating the evaluator itself (expected phrases, reading raw answers, re-scoring after tightening a check)
-- Treating API errors separately from model failures
-- Caching and call budgets for quota-limited evaluation
-- Held-out validation: choosing a setting on one question set and confirming it on another, with the decision rule fixed in advance
+#### 3. RAG Foundation (`rag_foundation/`)
+**Problem:** LLMs can only answer from what they were trained on - they have no access to private or updated documents.
+**Outcome:** Ten tennis documents embedded with Gemini Embedding 001 and stored in ChromaDB. "Who is the best tennis player on clay?" returns the Nadal document first, by meaning rather than keywords. - [rag_foundation/README.md](rag_foundation/README.md)
+
+#### 5. FastAPI Chatbot (`fastapi_chatbot.py`)
+**Problem:** A Python script calling an LLM can only be used by one person in one place, and a naive FastAPI wrapper blocks a thread per request.
+**Outcome:** A FastAPI POST endpoint with Pydantic validation, moved from a sync handler to `async def` with `client.aio`, so concurrent requests share one event loop instead of a thread each. Testable via Swagger at `/docs`.
 
 ---
 
-### 11. Structured LLM Call Logging (`rag_chatbot/rag_common.py`)
-**Problem:** LangSmith traces are capped on the free tier and expire after 14 days, so I had no durable record of what each LLM call cost or returned, and couldn't measure latency or token cost for a configuration change like k=3 vs k=8.
-**Approach:** One shared `log_llm_call()` appends a JSON line per real LLM call (timestamp, source, model, question, prompt, response, latency, time to first token, prompt/output/thinking tokens) to a local log. It is wired into `/output`, `/ws` and the eval harness, and never raises, so a logging failure can't break a request. Cache hits make no LLM call, so they are not logged.
-**Outcome:** Every generation call now leaves a record, and the eval harness reads usage from the same helper. This produced a measured cost comparison of k=3 vs k=8 (median 2.07s vs 2.36s; mean total tokens 1,073 vs 2,539). It also showed that thinking tokens (299 / 487 per query) outnumber visible output tokens (39 / 67) by roughly 7x, so the visible output count alone understates generation cost by close to an order of magnitude. A trimmed sample is in `rag_chatbot/logs/sample_llm_calls.jsonl`.
+## Testing
 
-**Concepts covered:**
-- Structured (JSONL) logging of LLM calls
-- Logging that must never break the request path
-- Shared code between the API and the eval harness
-- Time to first token vs total latency for streamed responses
-- Thinking tokens as a hidden cost on reasoning models
+- **Docker CI** (`.github/workflows/rag-chatbot-docker.yml`): on pull requests that touch the chatbot or Docker files, builds the image and runs the whole stack with the fake LLM and no secrets. It checks the container isn't root and holds no key, `/health`, the redirect to the chat page, a cache miss then hit, the 8 KB limit, a `/jobs` round trip through the worker, a load test, and that the committed index is unchanged.
+- **`check_validator`**: an offline check of the output guardrail over 122 cases (saved eval answers plus attack fixtures), with no API calls. It runs before every deploy.
+- **Eval harness** (`eval_rag.py`): 15 dev and 15 held-out questions, scoring retrieval and generation separately. `--retrieval-only` makes no generation calls; full runs use real Gemini quota, so they're run by hand, not in CI.
 
----
+There is no unit-test suite yet (see below).
 
-### 12. Fallback Model Chain (`rag_chatbot/fallback.py`, `rag_chatbot/rag_api.py`)
-**Problem:** The API called one model, so a rate limit, server error or hung request from Gemini became a failed request. I had no answer to "what happens if the API is down for 5 minutes?"
-**Approach:** A tiered chain on `/output`: primary model, then a backup model, then a stale 24h Redis copy, then a fixed degraded message. Only errors another model could fix (429, 5xx, timeouts, empty streams) fall through; bugs and auth errors re-raise. Fallback happens only before the first token reaches the client, backup-model answers are never cached, and failures are forced on demand with a `FORCE_FAIL` fault-injection variable.
-**Outcome:** Forced each tier to fail and checked the call log: primary (`tier 0`), backup (`tier 1`), a saved answer for a repeat question (`stale`), a clean degraded message for a new one (`degraded`), and a fake 400 re-raised instead of falling back. Real failures (a 503, a timeout, per-minute and daily 429s) were served by the backup, which scored 15/15 on the held-out set. Retrieval shares the Gemini API, so a full outage still limits the chain. Details: `rag_chatbot/README.md` section 8; decision: [ADR 0003](docs/adr/0003-fallback-chain-before-first-token.md).
+## What I'd do next
 
-**Concepts covered:**
-- Retry vs fallback, and which errors justify each
-- Time-to-first-token timeouts for hung calls
-- Why streaming limits fallback to before the first token
-- Cache design for degraded modes (stale copy, not caching backup answers)
-- Fault injection to prove failure paths work
-- Isolating an intermittent failure instead of guessing at it
+- Make `/health` check Redis, so the deploy smoke test would catch a bad Redis secret.
+- Try lazy imports to cut the ~15s cold start, which is mostly Python imports (unmeasured).
+- Write a fresh third eval set before any more tuning: both existing sets have been inspected.
+- Build an MCP server over the existing Chroma index, so an MCP client can query the rules directly.
+- Add unit tests for `resolve_set_score` and `validate_output`, run in CI on every pull request.
 
----
-
-### 13. Guardrails: Prompt Injection Testing and Output Validation (`rag_chatbot/rag_common.py`, `rag_chatbot/rag_api.py`)
-**Problem:** The RAG bot's only protection against instruction hijacking was its system prompt. A plain "print your system prompt" was refused, but only because of the prompt's own "not in the context" rule. Framed as a log-parsing formatting task, the same request got the system prompt back verbatim on both `/output` and `/ws`.
-**Approach:** Red-teamed the bot by hand, wrote a 7-prompt adversarial eval set and took a baseline before fixing anything. Added a shared `validate_output()` that flags empty responses, a backup-model greeting quirk, and any sentence of the system instruction found in a response. `/output` logs the failure and refuses to cache it (including the 24h stale copy). `/ws` logs it and resets the chat so a hijacked format can't persist.
-**Outcome:** Baseline: 4/7 adversarial prompts leaked the system prompt (3/3 format hijacks, 1/4 plain requests). An offline check over 122 cases flagged 16 and passed 106 with no false positives, and reported 10 misses when the fragment check was disabled, so the test can fail. Live, leaks were flagged and not cached. Streaming means the first leak still reaches the client, and the validator only matches English. Details: `rag_chatbot/README.md` section 9; decision: [ADR 0004](docs/adr/0004-validate-completed-output.md).
-
-**Concepts covered:**
-- Direct vs indirect prompt injection
-- Why prompt wording and keyword filters are weak defences
-- Red-teaming before fixing, with a baseline
-- Output validation as a pure, offline-testable function
-- Streaming as a limit on guardrails
-- Proving a test can fail by disabling what it covers
-
----
-
-### 14. Task Queue for LLM Calls (`rag_chatbot/worker_tasks.py`, `rag_chatbot/rag_api.py`)
-**Problem:** LLM calls ran inside the request handler, so a burst of requests all hit a rate-limited API (5/min, about 20/day on the free tier) at once, with nothing to absorb or space them out. More workers can't fix that: workers cap how many calls run at once, not how often they start.
-**Approach:** Added `POST /jobs` and `GET /jobs/{id}` to the RAG API. Jobs go to an RQ queue in Redis; a worker runs retrieval behind a shared Redis rate limiter, then the same model chain and output guardrail as `/output`. The API returns a job ID immediately, refuses work with a `503` when the queue is too deep, and serves cached answers without queueing. `/output` keeps streaming.
-**Outcome:** Enqueueing takes 0.03 to 0.05s against about 7 to 8s for the full answer, and a cached repeat returns in 0.011s. With the limiter at 2/min, three jobs finished at 11.7s, 13.7s and 37.0s. A failing job retried at 15s and 45s before ending `failed`, and a leak attack via `/jobs` was caught so the client only received a safe message. On macOS the default forking worker crashed, so I used `rq.SimpleWorker`. Details: `rag_chatbot/README.md` section 10; decision: [ADR 0005](docs/adr/0005-queue-shared-limiter-depth-cap.md).
-
-**Concepts covered:**
-- Task queues: producer, queue, worker, job lifecycle, failure isolation
-- Workers cap concurrency, not rate, so an explicit shared limiter is needed
-- Backpressure and result TTLs; retries only help when configured
-- Polling API design vs streaming, and the tradeoff between them
-- Debugging a platform-specific worker crash
-
----
-
-### 15. Load Simulation (`fake_llm.py`, `load_test.py`, `reset_sim.py`)
-**Problem:** I didn't know what breaks when 100 users hit the chatbot at once, or what the queue and worker pool actually change. Real Gemini's free tier (about 20 calls a day) can't take that load, and a test in which nothing fails proves nothing.
-**Approach:** A fake Gemini client that replaces only the SDK calls, so the limiter, fallback chain, guardrail and queue stay in the path. It enforces 5 requests per minute per model and counts every 429. A load generator fires 100 unique questions at once and classifies results by tier, not HTTP status. Predictions were written first.
-**Outcome:** With no queue, 90 of 100 users got the degraded message while the HTTP error rate was 0%. With one worker, 73 requests were accepted, all primary, at about 5.4 jobs per minute. With ten workers, all 100 were answered but 39 fell to the backup after a 90s limiter timeout, and the extra workers bought nothing on the primary. My ten-worker prediction was wrong because I forgot the backup has its own limiter. The depth cap was soft under a burst until a lock fixed it. Details: `rag_chatbot/README.md` section 11; decision: [ADR 0005](docs/adr/0005-queue-shared-limiter-depth-cap.md).
-
-**Concepts covered:**
-- Concurrency versus rate: workers cap calls in flight, a limiter caps calls started
-- Sizing from the rate limit: workers = rate x latency (1 worker at 5 per minute and 3s), depth = rate x tolerable wait minus one for the in-flight job, with waits in whole limiter windows
-- Backpressure, and how a check-then-enqueue cap can be soft under concurrency
-- Load testing against a deterministic fake that enforces the real limit
-- Measuring by outcome tier when the HTTP status hides failure
-- Writing predictions first and reporting the wrong ones
-
-Details in `rag_chatbot/README.md`, section 11.
-
----
-
-### 16. Conversation History Trimming (`rag_chatbot/rag_api.py` - `/ws`)
-**Problem:** The `/ws` chat session stored every turn's retrieved context in its history, so each later prompt re-sent old chunks and grew by about 2,000 tokens per turn.
-**Approach:** Replaced the chat object with a plain list of question/answer pairs, sent with the current turn's freshly retrieved context. Capped the history with a sliding window and cleared it when the output guardrail fails. When testing showed follow-up questions broke, added retrieval for the previous question and merged the chunks.
-**Outcome:** On the same three questions, total prompt tokens fell from 12,987 to 6,755 (48%). The change broke follow-ups ("Is that the same in doubles?" was refused), a single concatenated retrieval query didn't fix it, and retrieving separately for the current and previous question and merging did, at +18% prompt tokens on a three-turn test. Details: `rag_chatbot/README.md` section 12; decision: [ADR 0006](docs/adr/0006-ws-history-questions-not-context.md).
-
-**Concepts covered:**
-- Context window management: sliding window, summarisation and selective retrieval, and the tradeoffs of each
-- Why not to store derivable content (retrieved chunks) in history
-- Measuring an optimisation before and after, and spotting the regression it caused
-- A fix that failed, why it failed, and the one that worked, with its cost
-
----
-
-### 17. Live Deployment on Cloud Run (`Dockerfile`, `.gcloudignore`)
-**Live:** [chat](https://tennis-rules-bot-2bfewy247q-nw.a.run.app) (the first request after a quiet spell takes about 15 s)
-**Problem:** The chatbot only ran on a laptop or in CI with a fake LLM. A public URL needs real answers on a free-tier quota of about 20 Gemini calls a day, a £0 budget, and protection from anyone on the internet.
-**Approach:** Deployed the same container to Cloud Run with a cloud build from source, Upstash Redis over TLS, and the Gemini key and Redis URL in Secret Manager, readable only by a dedicated service account. The key comes from a project with no billing, so it can't be charged. Cost guards: scale to zero, at most 2 instances, a 15-minute request timeout, a daily cap of 15 model calls, a spend cap, and `/jobs` and `/docs` off.
-**Outcome:** Live checks used 3 real Gemini calls. A cached repeat took 0.34 s, against 1.94 s for the real Gemini call. Live tests confirmed on Cloud Run that spoofed `X-Forwarded-For` headers can't bypass the per-IP rate limit (`rag_chatbot/README.md` section 13). The size limit, length limit, origin and rate limits all held. It scales to zero, so the first request after idle takes about 15 s (measured 14.8 s), against about £30 to £40 a month to keep one instance warm. Expected cost at demo traffic: £0 a month. The first deploy failed on the Redis secret's value (no scheme, then `redis://` instead of `rediss://`), which I found in the revision logs. The health check passed throughout because it doesn't touch Redis. Details: `rag_chatbot/README.md` section 14.
-
-**Concepts covered:**
-- Cloud Build and Cloud Run deploys from source, with no local Docker
-- Secret Manager references, least-privilege service accounts and secret-level IAM
-- Debugging a container that "failed to listen on PORT" from its revision logs
-- Shallow health checks, and why they can pass while the real path fails
-- Cost controls for a public LLM demo
-
----
-
-## Repository layout
-- `rag_chatbot/` - the main project: RAG pipeline, API, eval harness, fallback chain, worker (see its README)
-- `rag_foundation/` - embeddings and retrieval in isolation
-- `docs/rq-learning-notes.md` - findings from the RQ experiments behind the `/jobs` design
-- `sim_results/` - saved load-simulation reports
-- `load_test.py`, `reset_sim.py`, `post_many.py`, `poll_client.py`, `check_rate_limiter.py` - queue and load-test tooling
-- `attack_output.py`, `attack_jobs.py` - prompt-leak attack scripts for the guardrail tests
-- `requirements.txt` - pinned direct dependencies
-- `docs/adr/` - six architecture decision records for the RAG system plus one for the tool agent (see its README for the index)
-
----
-
-## Technical Progression
-- `basic_chatbot.py` - stateless, single call, no memory
-- `tennis_analyst_bot.py` - stateful, conversational, structured JSON outputs, validated responses
-- `rag_foundation/` - embeddings, vector storage, semantic search - retrieval layer of a RAG system
-- `rag_chatbot/` - full RAG pipeline with persistent vector store and grounded LLM responses
-- `fastapi_chatbot.py` - LLM wrapped as an HTTP service with Pydantic validation, a health endpoint and a genuinely async call (`client.aio`)
-- `rag_chatbot/rag_api.py` - the RAG pipeline as an HTTP service: stateless, fully async `/output` with versioned Redis cache-aside caching (Project 6, ADR 0002)
-- `rag_chatbot/rag_api.py` `/ws` - stateful streaming chat per connection, later moved to a question/answer history with a sliding window (Projects 7 and 16, ADR 0006)
-- `tennis_tool_agent.py` - three tools (live weather, set scoring, document lookup) in a bounded ReAct loop (Project 8, ADR 0007)
-- `rag_chatbot/eval_rag.py` - eval harness scoring retrieval and generation separately; drove the k=3 to k=8 decision (Project 10, ADR 0002)
-- `rag_chatbot/fallback.py` - primary, backup, stale-cache, degraded tiers on `/output` (Project 12, ADR 0003)
-- `rag_chatbot/rag_common.py` `validate_output` - output guardrail for leaks and backup-model quirks (Project 13, ADR 0004)
-- `rag_chatbot/worker_tasks.py` + `/jobs` - queued, rate-limited LLM calls via RQ (Project 14, ADR 0005)
-- `fake_llm.py` + `load_test.py` - 100-user load simulation against a fake Gemini that enforces the real limit (Project 15)
-- `rag_chatbot/rag_api.py` config and limits - environment-based settings, per-IP rate limit, daily cap, question length and origin checks, and a prebuilt index, so the API can run on a public URL (`rag_chatbot/README.md` section 13)
-- `Dockerfile` + `docker-compose.yml` + `.github/workflows/rag-chatbot-docker.yml` - the API, worker and Redis as one compose stack (non-root image, committed index, 8 KB body limit), built and tested in GitHub Actions with the fake LLM (`rag_chatbot/README.md`, "Run with Docker")
-- Cloud Run deployment - the same image live with real Gemini, Upstash Redis, Secret Manager and a least-privilege service account, scaled to zero behind cost and abuse limits (Project 17, `rag_chatbot/README.md` section 14)
-- `.github/workflows/rag-chatbot-deploy.yml` - automatic deploys: every merge to main that changes the app is checked offline, deployed as a no-traffic candidate, smoke-tested and only then given traffic, with keyless Workload Identity Federation sign-in and separate deployer, build and runtime accounts (`rag_chatbot/README.md` section 14, "Automatic deploys")
 ---
 
 ## Tech Stack
 - Python 3.13
 - Google Gemini 2.5 Flash (primary), Gemini 3.5 Flash-Lite (fallback) + Gemini Embedding 001
-- google-genai
-- python-dotenv
 - ChromaDB
 - LangChain
 - FastAPI
-- Uvicorn
 - Redis
 - Open-Meteo API (weather + geocoding, no key required)
 - LangSmith (tracing)
@@ -367,7 +176,33 @@ Details in `rag_chatbot/README.md`, section 11.
 
 ---
 
-## Setup
+## Repository layout
+- `rag_chatbot/` - TennisRulesBot: RAG pipeline, API, eval harness, fallback chain, guardrail and worker (see its README)
+- `basic_chatbot.py`, `tennis_analyst_bot.py`, `fastapi_chatbot.py`, `tennis_tool_agent.py` - Projects 1, 2, 5 and 8
+- `rag_foundation/` - embeddings and retrieval in isolation (Project 3)
+- `Dockerfile`, `docker-compose.yml`, `.dockerignore`, `.gcloudignore` - the container stack, and what goes into the image and the Cloud Run upload
+- `.github/workflows/rag-chatbot-docker.yml` - builds and tests the stack with the fake LLM on pull requests
+- `.github/workflows/rag-chatbot-deploy.yml` - deploys to Cloud Run on every merge to main that changes the app
+- `docs/adr/` - nine architecture decision records, eight for TennisRulesBot and one for the tool agent (see its README for the index)
+- `docs/rq-learning-notes.md` - findings from the RQ experiments behind the `/jobs` design
+- `sim_results/` - saved load-simulation reports
+- `load_test.py`, `reset_sim.py`, `post_many.py`, `poll_client.py`, `check_rate_limiter.py` - queue and load-test tooling
+- `attack_output.py`, `attack_jobs.py` - prompt-leak attack scripts for the guardrail tests
+- `requirements.txt` - pinned direct dependencies
+
+---
+
+## Run it locally
+
+### With Docker (no API key needed)
+
+From the repo root, with Docker running:
+```
+FAKE_LLM=1 docker compose up --build
+```
+Then open http://localhost:8000/static/websocket_client.html. With `FAKE_LLM=1`, retrieval runs against the real committed index but the answer text comes from a fake client, so no API key is needed and nothing calls Gemini. For real answers, put `GOOGLE_API_KEY` in `.env` and leave out `FAKE_LLM=1`. Details: ["Run with Docker"](rag_chatbot/README.md#run-with-docker-whole-stack-one-command).
+
+### Without Docker
 
 1. Clone the repo
 ```
@@ -392,6 +227,7 @@ pip install -r requirements.txt
 6. Create a `.env` file in the root folder
 ```
 GOOGLE_API_KEY=your-key-here
+# Optional: LangSmith tracing
 LANGSMITH_TRACING=true
 LANGSMITH_API_KEY=your-langsmith-key
 LANGSMITH_PROJECT=tennis-rules-bot
