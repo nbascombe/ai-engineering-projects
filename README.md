@@ -1,10 +1,25 @@
 # AI Engineering Projects
 
-A collection of projects built while developing hands-on AI engineering skills.
-Each project is intentional - focused on understanding the fundamentals before 
-adding complexity. 
+Production-style LLM systems, built and measured end to end. The main one is live.
 
-Design decisions, with the evidence, tradeoffs and alternatives behind each, are in [`docs/adr/`](docs/adr/README.md).
+I'm a software engineer with 8+ years building real-time trading tools for traders at a global investment bank, now building with LLMs.
+
+## Start here: TennisRulesBot
+
+**Live:** https://tennis-rules-bot-2bfewy247q-nw.a.run.app. Try "What is a tiebreak?". The first question after idle can take about 15s; after 15 questions a day it shows a daily-limit message until midnight UTC.
+
+TennisRulesBot is a RAG (retrieval-augmented generation) chatbot for the official ITF Rules of Tennis. **Problem:** LLMs answer precise rules questions confidently and wrongly, and this had to run publicly on about 20 free Gemini calls a day and a £0 budget. **Approach:** it finds the relevant rulebook passages and answers only from them, refusing anything they don't cover. **Outcome:** live, with the measured results below.
+
+- **LLM evaluation:** 15/15 answers on a 15-question held-out set after raising retrieval from 3 to 8 chunks (from 13/15), for 2.1x the tokens - [section 6](rag_chatbot/README.md#6-evaluation---eval-harness-for-tennisrulesbot)
+- **Prompt-injection guardrails:** 4 of 7 attack prompts leaked the system prompt at baseline; an output validator now flags every leak in a 122-case offline check (0 misses, 0 false alarms) - [section 9](rag_chatbot/README.md#9-guardrails---system-prompt-leak-testing-and-output-validation)
+- **100 simultaneous users** (against a fake Gemini that enforces the real rate limit): with no queue, 90 got a degraded answer behind a 0% HTTP error rate; a one-worker queue with a depth cap of 10 accepted 11, answered all 11 on the primary model within about 2 minutes, and turned the other 89 away with a 503 within 2 seconds - [section 11](rag_chatbot/README.md#11-load-simulation---100-simultaneous-users-with-and-without-the-queue)
+- **220s from merge to live**, and a deliberately broken build never took traffic - [section 14](rag_chatbot/README.md#automatic-deploys)
+
+**Stack:** Python 3.13 · Gemini 2.5 Flash · ChromaDB · FastAPI · Redis + RQ · Docker · Cloud Run · GitHub Actions. **More:** [full write-up](rag_chatbot/README.md) · [design decisions (ADRs)](docs/adr/README.md)
+
+**Also:** a tool-calling agent (live weather, set scoring, document lookup) in a bounded ReAct loop - [Project 8](#8-tennis-tool-agent-tennis_tool_agentpy)
+
+**Biggest lesson:** I predicted ten workers would add no throughput. They did, but only by pushing 39 of 100 users onto the weaker backup model, because I'd modelled one rate limit instead of two - [if I rebuilt it from scratch](docs/adr/README.md#if-i-rebuilt-it-from-scratch)
 
 ---
 
