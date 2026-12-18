@@ -957,6 +957,8 @@ Why history stores questions instead of prompts, why a sliding window, why merge
 
 Rows without [real Gemini] were answered from the cache or rejected before reaching the model.
 
+Why Cloud Run and Upstash, what is switched off in public, the runtime risks accepted and the alternatives considered are in [ADR 0008](../docs/adr/0008-host-on-cloud-run-with-upstash.md).
+
 ### Technical decisions
 
 - **Build from source in the cloud:** Docker can't run on the development Mac, and Cloud Build produces the `linux/amd64` image from the same Dockerfile CI tests.
@@ -998,6 +1000,8 @@ The smoke test checks that `/health` is 200, `/` is a 307 to the chat page, the 
 | Failure drill (`workflow_dispatch`, `break_smoke_test`) | Failed as intended in 375 s. The new revision was built and deployed with no traffic, the smoke test got 404 on `/does-not-exist` for 93 s, the traffic step was skipped, and the failure step removed the `candidate` tag. Traffic stayed 100% on the previous revision, and the candidate URL now returns 404 |
 | Sign-in and identities | Both runs signed in with Workload Identity Federation in under 1 s. Cloud Run's audit log shows every change made by `github-deployer`, and both builds ran as `tennis-bot-build` |
 | Docker CI on the PR | Passed on both commits, including the new check that the committed index is byte-for-byte unchanged inside the api and worker containers |
+
+Why keyless sign-in, three accounts and a no-traffic candidate, the pipeline risks accepted and the alternatives considered are in [ADR 0009](../docs/adr/0009-keyless-no-traffic-deploys.md).
 
 #### Technical decisions
 

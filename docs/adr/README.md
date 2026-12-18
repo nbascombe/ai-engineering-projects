@@ -11,6 +11,8 @@ Decisions on TennisRulesBot (`rag_chatbot/`) and the tennis tool agent (`tennis_
 | [0005](0005-queue-shared-limiter-depth-cap.md) | Queue with a shared limiter and a depth cap | Accepted | 100-user burst: no queue gave 90% degraded answers behind a 0% HTTP error rate |
 | [0006](0006-ws-history-questions-not-context.md) | `/ws` history stores questions, not retrieved context | Accepted | Prompt tokens over three turns 12,987 to 6,755 (-48%) |
 | [0007](0007-tools-bounded-loop-alongside-rag.md) | Model-chosen tools in a bounded loop, alongside RAG | Accepted | A one-hop loop broke on a two-tool question; the three-tool question called tools in parallel and correctly skipped one |
+| [0008](0008-host-on-cloud-run-with-upstash.md) | Host on Cloud Run with Upstash Redis, with a reduced public surface | Accepted | All live checks used 3 Gemini calls; spoofed `X-Forwarded-For` didn't bypass the rate limit; cold start 14.8s |
+| [0009](0009-keyless-no-traffic-deploys.md) | Keyless deploys that smoke-test a no-traffic candidate first | Accepted | Merge to live in 220s; the failure drill left traffic on the previous revision; no key stored in GitHub |
 
 ## How the decisions connect
 
@@ -18,6 +20,7 @@ Decisions on TennisRulesBot (`rag_chatbot/`) and the tennis tool agent (`tennis_
 - **0003 and 0004** decide how it fails safely: model outages, quota errors and hijacked output.
 - **0005 and 0006** decide how it scales: bursts of users and growing conversations.
 - **0007** decides how the system reaches beyond its documents: live data and exact computation through tools the model chooses to call.
+- **0008 and 0009** decide how it runs in public. 0008 covers hosting at £0 and which earlier decisions are switched on live (0003, 0004 and the limits are; the 0005 queue isn't). 0009 covers how a change reaches users: keyless sign-in, single-purpose accounts, and a smoke test before any traffic moves.
 
 ## Limits that apply to all of them
 
