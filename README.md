@@ -261,4 +261,10 @@ Full eval, queue and load-simulation commands (worker, `FORCE_FAIL`, held-out se
 
 ---
 
+## License
+
+The code is released under the [MIT License](LICENSE). The ITF Rules of Tennis PDF in `rag_chatbot/documents/`, and the rule text stored in the index in `rag_chatbot/chroma_db/`, belong to the International Tennis Federation and are not covered by this licence.
+
+---
+
 *Nikita - AI Engineering Projects - 2026*
