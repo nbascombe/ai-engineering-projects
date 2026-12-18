@@ -1190,12 +1190,13 @@ Load simulation (section 11). Use `ulimit -n 4096` in every shell that runs the 
 ```
 # this example is run B, which used depth 50; the default is now 10 (run D)
 # RATE_LIMIT_PER_MIN=0 DAILY_LLM_CAP=0 switch off the per-IP and daily limits, otherwise the burst is throttled
-MAX_QUEUE_DEPTH=50 RATE_LIMIT_PER_MIN=0 DAILY_LLM_CAP=0 FAKE_LLM=1 LANGSMITH_TRACING=false uvicorn rag_chatbot.rag_api:app
-FAKE_LLM=1 LANGSMITH_TRACING=false rq worker llm --with-scheduler --worker-class rq.SimpleWorker
-python reset_sim.py
-python load_test.py --endpoint output --label A_no_queue --note "no queue"
-python load_test.py --endpoint jobs --label B_1worker --note "workers=1 depth=50"
-python load_test.py --endpoint jobs --label C_10workers --note "workers=10 depth=50"
+# use database 1 so the real cache in database 0 is untouched; all four commands need the same REDIS_URL
+REDIS_URL=redis://localhost:6379/1 MAX_QUEUE_DEPTH=50 RATE_LIMIT_PER_MIN=0 DAILY_LLM_CAP=0 FAKE_LLM=1 LANGSMITH_TRACING=false uvicorn rag_chatbot.rag_api:app
+REDIS_URL=redis://localhost:6379/1 FAKE_LLM=1 LANGSMITH_TRACING=false rq worker llm --with-scheduler --worker-class rq.SimpleWorker
+REDIS_URL=redis://localhost:6379/1 python reset_sim.py
+REDIS_URL=redis://localhost:6379/1 python load_test.py --endpoint output --label A_no_queue --note "no queue"
+REDIS_URL=redis://localhost:6379/1 python load_test.py --endpoint jobs --label B_1worker --note "workers=1 depth=50"
+REDIS_URL=redis://localhost:6379/1 python load_test.py --endpoint jobs --label C_10workers --note "workers=10 depth=50"
 python -m rag_chatbot.check_fake_llm
 ```
 

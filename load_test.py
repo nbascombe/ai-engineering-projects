@@ -110,7 +110,8 @@ def run_jobs(i, question, args, gate):
 def snapshot_fake_counters():
     try:
         import redis
-        r = redis.Redis(decode_responses=True)
+        from rag_chatbot.rag_common import REDIS_URL
+        r = redis.Redis.from_url(REDIS_URL, decode_responses=True)
         return {k: int(r.get(k) or 0)
                 for pattern in ("fake:calls:*", "fake:429:*") for k in r.scan_iter(pattern)}
     except Exception as e:
