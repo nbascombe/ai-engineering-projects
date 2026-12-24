@@ -1,16 +1,29 @@
 # FAKE_LLM=1 only: no secrets, no real Gemini calls, answers are simulated.
 name: "rag_chatbot: docker build and test"
 
+# Same paths on both triggers; Markdown-only changes don't run it (matches the deploy workflow).
 on:
   push:
-    branches: [rag-chatbot/docker]
+    branches: [main]
+    paths:
+      - "rag_chatbot/**"
+      - "Dockerfile"
+      - "docker-compose.yml"
+      - ".dockerignore"
+      - "requirements.txt"
+      - "load_test.py"
+      - ".github/workflows/rag-chatbot-docker.yml"
+      - "!**/*.md"
   pull_request:
     paths:
       - "rag_chatbot/**"
       - "Dockerfile"
       - "docker-compose.yml"
       - ".dockerignore"
+      - "requirements.txt"
+      - "load_test.py"
       - ".github/workflows/rag-chatbot-docker.yml"
+      - "!**/*.md"
   workflow_dispatch:
 
 permissions:
@@ -32,7 +45,7 @@ jobs:
         shell: bash   # -eo pipefail: any failing command fails the step
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: Build image
         run: |
