@@ -40,11 +40,11 @@ A learning portfolio building towards AI engineering roles. The main project is
 with Gemini as the LLM, Chroma for retrieval, Redis for cache/limits/queue and
 RQ for background jobs. `rag_chatbot/README.md` is the detailed write-up
 (numbered sections, problem/approach/outcome style). Design decisions live in
-`docs/adr/` (ADRs 0001–0007). Read these before changing behaviour they cover.
+`docs/adr/` (ADRs 0001–0009). Read these before changing behaviour they cover.
 
 ## Key files
-- `rag_chatbot/rag_common.py` – shared config: `MODEL`, `FALLBACK_CHAIN`, `REDIS_URL`, `CACHE_VERSION`, cache key helpers, call logging (`LOG_TO_FILE`, `LOG_TO_STDOUT`). Loads `.env`.
-- `rag_chatbot/rag_api.py` – the API: `/health`, `/output` (streaming), `/ws` (WebSocket chat), `/jobs` (RQ queue), limits, origin check, startup `[config]` print.
+- `rag_chatbot/rag_common.py` – shared config: `MODEL`, `FALLBACK_CHAIN`, `REDIS_URL`, call logging (`LOG_TO_FILE`, `LOG_TO_STDOUT`), `open_index_client()`. Loads `.env`.
+- `rag_chatbot/rag_api.py` – the API: `/health`, `/output` (streaming), `/ws` (WebSocket chat), `/jobs` (RQ queue), limits, origin check, startup `[config]` print. Also holds `CACHE_VERSION` and the cache key helper `make_cache_key()`.
 - `rag_chatbot/worker_tasks.py` – RQ worker tasks, shared Gemini limiter (`GEMINI_RPM`).
 - `rag_chatbot/fake_llm.py` – fake Gemini client for load/limit testing (`FAKE_LLM=1`). Uses Redis for its own rate-limit window (`fake:*` keys).
 - `rag_chatbot/build_index.py` – builds the Chroma index ahead of time into `rag_chatbot/chroma_db/` (committed, 86 chunks).
@@ -72,6 +72,6 @@ and defaults is the configuration table in `rag_chatbot/README.md`.
 - If the PDF or chunking changes, rebuild the index and bump `CACHE_VERSION`.
 - The queue-depth cap uses an in-process `asyncio.Lock`, so run uvicorn as a **single process** (no multiple workers, no `--reload` in containers).
 - Keep the project's `print(...)` convention for now; don't migrate to `logging` unless asked.
-- Docs: when behaviour changes, update `rag_chatbot/README.md` (sections, config table) and, if it's a capability, the root README's Technical Progression.
+- Docs: when behaviour changes, update `rag_chatbot/README.md` (sections, config table) and, if it's a capability, the root README's project table (and the project's entry below it).
 
 @CLAUDE.local.md

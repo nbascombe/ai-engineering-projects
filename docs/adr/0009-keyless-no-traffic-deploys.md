@@ -24,7 +24,7 @@ From `rag_chatbot/README.md` section 14, "Automatic deploys" (December 2026).
 - **A broken build doesn't take traffic.** The failure drill (`break_smoke_test`) built and deployed a candidate with no traffic, the smoke test got 404 for 93 s, the traffic step was skipped, and the failure step removed the tag. Traffic stayed on the previous revision, and the candidate URL now returns 404.
 - **Keyless sign-in works, and each account did its own job.** Both runs signed in with Workload Identity Federation in under 1 s. Cloud Run's audit log shows every change made by `github-deployer`, and both builds ran as `tennis-bot-build`.
 - **Docker CI passed on the PR,** including the check that the committed index is byte-for-byte unchanged inside the running containers.
-- **Cost:** about £0 a month at this deploy rate. Each deploy uses about 3 of the 2,500 free Cloud Build minutes a month, and two images of about 207 MB fit the 0.5 GB Artifact Registry allowance (three would not). Expected, not a measured bill.
+- **Cost:** about £0 a month at this deploy rate. Each deploy uses about 3 of the 2,500 free Cloud Build minutes a month, and two images of about 207 MB each (compressed, as the pipeline pushes them) fit the 0.5 GB Artifact Registry allowance (three would not). Expected, not a measured bill.
 
 ## Tradeoffs accepted
 

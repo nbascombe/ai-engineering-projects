@@ -143,7 +143,7 @@ Smaller projects that built up the pieces TennisRulesBot uses.
 
 ## Testing
 
-- **Docker CI** (`.github/workflows/rag-chatbot-docker.yml`): on pull requests that touch the chatbot or Docker files, builds the image and runs the whole stack with the fake LLM and no secrets. It checks the container isn't root and holds no key, `/health`, the redirect to the chat page, a cache miss then hit, the 8 KB limit, a `/jobs` round trip through the worker, a load test, and that the committed index is unchanged.
+- **Docker CI** (`.github/workflows/rag-chatbot-docker.yml`): on pushes to `main` and pull requests that change the chatbot, the Docker files, `requirements.txt` or `load_test.py` (not Markdown-only changes), builds the image and runs the whole stack with the fake LLM and no secrets. It checks the container isn't root and holds no key, `/health`, the redirect to the chat page, a cache miss then hit, the 8 KB limit, a `/jobs` round trip through the worker, a load test, and that the committed index is unchanged.
 - **`check_validator`**: an offline check of the output guardrail over 122 cases (saved eval answers plus attack fixtures), with no API calls. It runs before every deploy.
 - **Eval harness** (`eval_rag.py`): 15 dev and 15 held-out questions, scoring retrieval and generation separately. `--retrieval-only` makes no generation calls; full runs use real Gemini quota, so they're run by hand, not in CI.
 
@@ -181,7 +181,7 @@ There is no unit-test suite yet (see below).
 - `basic_chatbot.py`, `tennis_analyst_bot.py`, `fastapi_chatbot.py`, `tennis_tool_agent.py` - Projects 1, 2, 5 and 8
 - `rag_foundation/` - embeddings and retrieval in isolation (Project 3)
 - `Dockerfile`, `docker-compose.yml`, `.dockerignore`, `.gcloudignore` - the container stack, and what goes into the image and the Cloud Run upload
-- `.github/workflows/rag-chatbot-docker.yml` - builds and tests the stack with the fake LLM on pull requests
+- `.github/workflows/rag-chatbot-docker.yml` - builds and tests the stack with the fake LLM on pull requests and pushes to `main`
 - `.github/workflows/rag-chatbot-deploy.yml` - deploys to Cloud Run on every merge to main that changes the app
 - `docs/adr/` - nine architecture decision records, eight for TennisRulesBot and one for the tool agent (see its README for the index)
 - `docs/rq-learning-notes.md` - findings from the RQ experiments behind the `/jobs` design

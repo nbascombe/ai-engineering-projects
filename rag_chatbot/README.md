@@ -22,7 +22,7 @@ Why the system is built this way is in the [architecture decision records](../do
 | [12](#12-conversation-history---trimming-ws-context-growth) | `/ws` history | 16 | Prompt tokens over three turns fell 48%, and the fix broke follow-ups until retrieval was changed |
 | [14](#14-deployment---cloud-run) | Live deployment | 17 | Live on Cloud Run with real Gemini answers: cache hit 0.34 s vs 1.94 s miss; spoofed `X-Forwarded-For` can't bypass the rate limit; cold start about 15 s |
 
-Sections 1 to 5 and 7 cover the build (CLI, API, WebSocket, caching, tracing, logging). If short on time, read sections 6, 10 and 11: they hold the measurements and the predictions I got wrong. Sections 6 and 8 to 12 end with explicit limitations.
+Sections 1 to 5 and 7 cover the build (CLI, API, WebSocket, caching, tracing, logging). If short on time, read sections 6, 10 and 11: they hold the measurements and the predictions I got wrong. Sections 6 and 8 to 14 end with explicit limitations.
 
 ---
 
@@ -761,7 +761,7 @@ A matched exactly. B's accepted count was off because of the soft cap. C was wro
 
 **C - ten workers.** The primary stayed saturated at 5.1 jobs per minute (61 jobs in 12 minutes), so it still set the wall clock. The 39 other jobs lost the race for a primary slot, waited out the 90s `max_wait`, and fell to the backup. The worker logs account for them exactly: 39 `[tier 0 gemini-2.5-flash failed: TimeoutError: no gemini-2.5-flash rate-limit slot within 90s]` lines, 39 backup answers, 0 `AllTiersFailed`, 0 tracebacks. The backup averaged about 3.3 jobs per minute against its own limit of 5, so it never became a bottleneck, which is why nothing failed. Total throughput reached 83% of the 10 per minute the two limiters allow together.
 
-**D - depth 10.** The accepted count was the cap plus one, because the worker had pulled a job off the queue before the burst finished arriving. Jobs finished in three groups of 5, 5 and 1 (at 8.6 to 21.5s, 61.0 to 78.3s and 121.5s), which is the 5-per-window limit directly. Throughput was 5.4 jobs per minute, the same as B, so the cap trades rejections for shorter waits and does not change throughput. Depth 50 gave a 13.5-minute worst wait and depth 10 gave 2 minutes.
+**D - depth 10.** The accepted count was the cap plus one, because the worker had pulled a job off the queue before the burst finished arriving. Jobs finished in three groups of 5, 5 and 1 (at 8.6 to 21.5s, 61.0 to 78.3s and 121.5s), which is the 5-per-window limit directly. Throughput was 5.4 jobs per minute, the same as B, so the cap trades rejections for shorter waits and does not change throughput. Depth 50 gave a 13.5-minute worst wait and depth 10 gave 2 minutes. The 89 rejected requests all had their `503` within 1.59 s (the slowest, in `D_depth10_20261124_081004.json`).
 
 Mechanism (inferred from the code and the logs, not separately instrumented):
 - Each waiting worker calls `INCR` on the window's counter once a second, so in each new window the first five to poll win. There is no first-in-first-out order.
@@ -919,7 +919,7 @@ Why history stores questions instead of prompts, why a sliding window, why merge
 ## 13. Preparing for a public deployment
 
 **Problem:** The API assumed localhost Redis, built its index at startup, logged to local files and had no protection against abuse. On a public URL, anyone could use up the free-tier quota (about 20 Gemini calls a day) in minutes.
-**Approach:** Moved Redis and the other settings to environment variables, added `build_index.py` plus an `ALLOW_INDEX_BUILD` guard, and added a per-IP rate limit, a daily cap on cache-missed questions, a question length limit, a WebSocket origin allow-list, and switches for `/jobs` and `/docs`. Each setting is documented in the configuration table above.
+**Approach:** Moved Redis and the other settings to environment variables, added `build_index.py` plus an `ALLOW_INDEX_BUILD` guard, and added a per-IP rate limit, a daily cap on cache-missed questions, a question length limit, a WebSocket origin allow-list, and switches for `/jobs` and `/docs`. Each setting is documented in the [configuration table](#configuration-environment-variables) under "How to run".
 **Outcome:** Tested one by one against the fake LLM on a separate Redis database: rate limit `200 200 200 429 429`, daily cap answered two then refused the third while cache hits stayed free, a 600-character question gave 422 on HTTP and a message on `/ws`, a wrong or missing origin got 403, a missing index failed fast with a clear message, `/jobs` returned 404 when switched off, and stdout logging wrote one compact line and no file. The tests also found two stale zero-argument Redis clients that silently overrode the new configuration.
 
 ### Limitations
@@ -938,7 +938,7 @@ Why history stores questions instead of prompts, why a sliding window, why merge
 **Live:** [chat](https://tennis-rules-bot-2bfewy247q-nw.a.run.app), and `/output` on the same host for the HTTP API. Real Gemini answers, limited to 10 requests per minute per IP and 15 cache-missed questions a day in total. The service scales to zero, so the first request after a quiet spell takes about 15 s.
 
 **Problem:** The containerised stack ("Run with Docker" below) only ran on a laptop or in CI with the fake LLM. A public URL needs real answers on a free-tier quota of about 20 Gemini calls a day, a £0 budget, and protection from anyone on the internet.
-**Approach:** Deployed the same Dockerfile to Cloud Run (`europe-west2`) with `gcloud run deploy --source .`, so Cloud Build builds the image in the cloud (965 MB, 199 MB compressed in Artifact Registry). Redis is Upstash (free tier, TLS). The Gemini key and Redis URL are Secret Manager references, readable only by a dedicated service account. The key belongs to a project with no billing, so it can't be charged. Cost guards: scale to zero, at most 2 instances of 1 vCPU and 1 GiB, a 15-minute request timeout, `DAILY_LLM_CAP=15` and a spend cap. `/jobs` and `/docs` are off, `ALLOWED_ORIGINS` lists the service's URLs, and no worker runs. The commands are under "Deploy to Cloud Run" below.
+**Approach:** Deployed the same Dockerfile to Cloud Run (`europe-west2`) with `gcloud run deploy --source .`, so Cloud Build builds the image in the cloud (965 MB; this first manual deploy's image was 199 MB compressed in Artifact Registry). Redis is Upstash (free tier, TLS). The Gemini key and Redis URL are Secret Manager references, readable only by a dedicated service account. The key belongs to a project with no billing, so it can't be charged. Cost guards: scale to zero, at most 2 instances of 1 vCPU and 1 GiB, a 15-minute request timeout, `DAILY_LLM_CAP=15` and a spend cap. `/jobs` and `/docs` are off, `ALLOWED_ORIGINS` lists the service's URLs, and no worker runs. The commands are under "Deploy to Cloud Run" below.
 **Outcome:** Every check below behaved as designed, using 3 real Gemini calls (the guardrail row includes a known limitation). Expected cost at demo traffic is £0 a month: one image under the 0.5 GB Artifact Registry free allowance, and Cloud Run well inside its free tier. The first deploy failed twice on the Redis secret's value, not on the code. First the value had no valid scheme: the app crashed on import, and Cloud Run reported only "failed to listen on PORT=8080". Then it used `redis://` instead of `rediss://`, and Upstash dropped the connection. `/health` passed throughout, because it doesn't touch Redis. The revision logs showed both causes.
 
 | Check (live service, December 2026) | Result |
@@ -1013,7 +1013,7 @@ Why keyless sign-in, three accounts and a no-traffic candidate, the pipeline ris
 
 #### Cost
 
-About £0 a month at this deploy rate. Each deploy is one Cloud Build run (about 3 minutes of the 2,500 free minutes a month) plus a small source upload to Cloud Storage. Two images of about 207 MB stay under Artifact Registry's 0.5 GB free allowance (three would not). Workload Identity Federation and IAM are free, GitHub Actions is free for a public repo, and a candidate revision scales to zero once the smoke test ends.
+About £0 a month at this deploy rate. Each deploy is one Cloud Build run (about 3 minutes of the 2,500 free minutes a month) plus a small source upload to Cloud Storage. Two images of about 207 MB each (compressed, as the pipeline pushes them; the first manual deploy's was 199 MB) stay under Artifact Registry's 0.5 GB free allowance (three would not). Workload Identity Federation and IAM are free, GitHub Actions is free for a public repo, and a candidate revision scales to zero once the smoke test ends.
 
 #### Limitations
 
@@ -1055,7 +1055,7 @@ Then open http://localhost:8000/static/websocket_client.html, or `curl http://lo
 
 The stack has three services: `redis` (published on 6379 so `load_test.py` can read the fake counters), `api` (port 8000, `/jobs` switched on) and `worker`. Stop and remove everything with `docker compose down -v`. If a local Redis is already using port 6379, stop it first (`brew services stop redis`).
 
-**Tested in CI.** `.github/workflows/rag-chatbot-docker.yml` builds the image and runs the stack with `FAKE_LLM=1` and no secrets on every push to `rag-chatbot/docker`, on pull requests touching the chatbot or Docker files, and on demand. First passing run (2026-12-14, GitHub's `ubuntu-latest` runner). **All timings below are fake-LLM numbers, not real Gemini:** answer latency is simulated (`FAKE_LATENCY_S=3`) and the fake API enforces a simulated 5 requests per minute. They show the containers work, not how fast the live service is.
+**Tested in CI.** `.github/workflows/rag-chatbot-docker.yml` builds the image and runs the stack with `FAKE_LLM=1` and no secrets on pushes to `main` and on pull requests that change the chatbot, the Docker files, `requirements.txt` or `load_test.py` (Markdown-only changes are skipped), and on demand. First passing run (2026-12-14, GitHub's `ubuntu-latest` runner). **All timings below are fake-LLM numbers, not real Gemini:** answer latency is simulated (`FAKE_LATENCY_S=3`) and the fake API enforces a simulated 5 requests per minute. They show the containers work, not how fast the live service is.
 
 | Check | Result |
 |---|---|
@@ -1202,10 +1202,11 @@ REDIS_URL=redis://localhost:6379/1 python -m rag_chatbot.check_fake_llm
 
 ### Configuration (environment variables)
 
-All optional. Defaults keep local behaviour the same, except the two limits, which are on by default.
+All optional except `GOOGLE_API_KEY`, which isn't needed with `FAKE_LLM=1`. Defaults keep local behaviour the same, except the two limits, which are on by default.
 
 | Variable | Default | Purpose |
 |---|---|---|
+| `GOOGLE_API_KEY` | unset | Gemini API key for generation and embeddings. Not needed with `FAKE_LLM=1` |
 | `REDIS_URL` | `redis://localhost:6379/0` | Redis for the cache, limiter and queue. Use `rediss://` for hosted Redis |
 | `ALLOW_INDEX_BUILD` | `1` | `0` makes startup fail if the Chroma index is missing, instead of embedding the PDF at runtime. Build ahead of time with `python -m rag_chatbot.build_index`. The app opens a working copy of the committed index in the temp folder, so the committed files never change. In the container the index folder is read-only to the app user, so `ALLOW_INDEX_BUILD=1` can't build there: build locally and commit the index (the image sets `0`) |
 | `RATE_LIMIT_PER_MIN` | `10` | Requests per IP per minute on `/output` and `/ws` (`0` = off) |
@@ -1214,42 +1215,55 @@ All optional. Defaults keep local behaviour the same, except the two limits, whi
 | `MAX_BODY_BYTES` | `8192` | POST requests whose `Content-Length` is larger get `413` before the body is read |
 | `ALLOWED_ORIGINS` | empty (any) | Comma-separated origins allowed to open `/ws`. When set, clients sending no Origin header are refused too |
 | `JOBS_ENABLED` | `1` | `0` returns 404 on `/jobs` and `/jobs/{id}` |
+| `MAX_QUEUE_DEPTH` | `10` | Waiting jobs allowed before `POST /jobs` returns `503` with `Retry-After` (section 10; sized in run D, section 11) |
+| `GEMINI_RPM` | `5` | Worker only: model calls per minute per model allowed by the shared limiter. Set it on the `rq worker` command, not on uvicorn |
 | `ENABLE_DOCS` | `1` | `0` hides `/docs` and `/openapi.json` |
 | `LOG_TO_FILE` / `LOG_TO_STDOUT` | `1` / `0` | Where call logs go. Stdout lines omit prompt and response bodies but include the question text |
-| `FAKE_LLM`, `FORCE_FAIL` | unset | Testing only. Never set in production |
+| `LANGSMITH_TRACING`, `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT`, `LANGSMITH_ENDPOINT` | unset (tracing off) | LangSmith tracing (section 5), read by the LangSmith SDK. `LANGSMITH_ENDPOINT` only for the EU region. The image sets `LANGSMITH_TRACING=false` |
+| `PORT` | `8000` | Container only: the port uvicorn listens on. Cloud Run sets it |
+| `FAKE_LLM`, `FORCE_FAIL` | unset | Testing only. Never set in production. `FORCE_FAIL` takes comma-separated `tier<N>[:<code>]` entries (code defaults to `503`) and goes on the worker command for `/jobs` |
+| `FAKE_RPM`, `FAKE_LATENCY_S`, `FAKE_TAIL_PROB`, `FAKE_TAIL_LATENCY_S`, `FAKE_REJECT_DELAY_S`, `FAKE_EMBED_DIM`, `FAKE_EMBED_DELAY_S`, `FAKE_SEED` | `5`, `3.0`, `0.1`, `8.0`, `0.2`, `3072`, `0.4`, `42` | Fake LLM tuning, only with `FAKE_LLM=1`: calls per minute per model, answer latency, chance and length of a slow tail, delay before a fake 429, embedding size and delay, random seed |
 
 The server prints its active settings on startup (`[config] ...`).
 
 
 ## Files
 
+Pipeline and API:
 - `rag_chatbot.py` - CLI pipeline and chat loop, stateful across a terminal session
 - `rag_api.py` - FastAPI service exposing the same retrieval pipeline over HTTP, stateless per request, with cache-aside caching and the fallback chain on `/output` plus a queued `/jobs` path, and `/ws` with a sliding-window history
-- `documents/2026-rules-of-tennis-english.pdf` - the ITF Rules of Tennis
-- `chroma_db/` - the prebuilt Chroma index (86 chunks), committed so the image and the evals use the same index. Rebuild with `python -m rag_chatbot.build_index`, re-commit it and bump `CACHE_VERSION` when the PDF or chunking changes
-- `../Dockerfile`, `../docker-compose.yml`, `../.dockerignore`, `../.env.example` - container image, the local three-service stack, and a template for every environment variable
-- `../.github/workflows/rag-chatbot-docker.yml` - CI: builds the image and tests the compose stack with the fake LLM, including that the committed index is unchanged inside the containers
-- `../.github/workflows/rag-chatbot-deploy.yml` - CD: on a merge to main that changes the app, deploys a no-traffic candidate to Cloud Run, smoke-tests it and then moves traffic (section 14, "Automatic deploys")
+- `rag_common.py` - code shared by the API and the eval: model, system instruction, retrieval `K`, phrase-matching helper, LLM call logging, and `open_index_client()`, which opens a working copy of the committed index
+- `fallback.py` - tiered streaming with fallback, error classification and FORCE_FAIL fault injection
+- `worker_tasks.py` - the RQ job: cache check, retrieval, shared rate limiter, model fallback, guardrail, cache write
+- `build_index.py` - builds the Chroma index ahead of time (`python -m rag_chatbot.build_index`), so a deployed API never embeds the PDF at runtime
 - `static/websocket_client.html` - minimal HTML/JS test client for the `/ws` endpoint
+
+Data:
+- `documents/2026-rules-of-tennis-english.pdf` - the ITF Rules of Tennis
+- `documents/README.md` - why the PDF is here, and that it isn't covered by the repo's licence
+- `chroma_db/` - the prebuilt Chroma index (86 chunks), committed so the image and the evals use the same index. Rebuild with `python -m rag_chatbot.build_index`, re-commit it and bump `CACHE_VERSION` when the PDF or chunking changes
+- `logs/` - structured logging of every call (token count, response and latency); only `sample_llm_calls.jsonl` is committed
+
+Evaluation and offline checks:
 - `eval_rag.py` - eval harness: scores retrieval and generation separately, with an answer cache, call budget and `--rescore`
 - `eval_set.json` - the 15 dev eval questions with expected phrases and keyword checks
 - `eval_set_heldout.json` - 15 held-out questions (13 answerable, 2 out-of-scope), used with `--eval-set` to validate the k choice
-- `eval_results/` - saved eval reports (the answer cache in here is git-ignored); re-score any of them with `--rescore`
-- `rag_common.py` - code shared by the API and the eval: model, system instruction, retrieval `K`, phrase-matching helper, LLM call logging, and `open_index_client()`, which opens a working copy of the committed index
-- `logs/` - structured logging of every call (token count, response and latency); only `sample_llm_calls.jsonl` is committed
-- `fallback.py` - tiered streaming with fallback, error classification and FORCE_FAIL fault injection
 - `eval_set_adversarial.json` - 7 system-prompt-leak prompts, used with `--eval-set`
+- `eval_results/` - saved eval reports (the answer cache in here is git-ignored); re-score any of them with `--rescore`
 - `check_validator.py` - offline test of `validate_output` over every saved eval answer plus inline fixtures; makes no API calls
-- `worker_tasks.py` - the RQ job: cache check, retrieval, shared rate limiter, model fallback, guardrail, cache write
 - `fake_llm.py` - fake Gemini client for load tests (`FAKE_LLM=1`): enforces a per-model rate limit, counts 429s, seeded latency
 - `check_fake_llm.py` - offline check of the fake (needs Redis, no API calls)
-- ../docs/adr/ - architecture decision records for the decisions above.
-- `build_index.py` - builds the Chroma index ahead of time (`python -m rag_chatbot.build_index`), so a deployed API never embeds the PDF at runtime
+
+Containers, CI/CD and decisions:
+- `../Dockerfile`, `../docker-compose.yml`, `../.dockerignore`, `../.env.example` - container image, the local three-service stack, and a template for every environment variable
+- `../.github/workflows/rag-chatbot-docker.yml` - CI: builds the image and tests the compose stack with the fake LLM, including that the committed index is unchanged inside the containers
+- `../.github/workflows/rag-chatbot-deploy.yml` - CD: on a merge to main that changes the app, deploys a no-traffic candidate to Cloud Run, smoke-tests it and then moves traffic (section 14, "Automatic deploys")
+- `../docs/adr/` - architecture decision records for the decisions above
 
 Repo root (run from the repo root):
 - `load_test.py` - fires N simultaneous requests at `/output` or `/jobs`, classifies results by tier, saves a report to `sim_results/`
 - `reset_sim.py` - clears the cache, limiter, fake counters, queue and registries between simulation runs, and archives the call log
+- `sim_results/` - saved load-test reports for runs A to D (see section 11); its README links to the table of which report backs which claim
 - `post_many.py`, `poll_client.py` - small clients for the queued path (burst of questions, and poll one job)
 - `check_rate_limiter.py` - offline check of `wait_for_slot` (needs Redis, no API calls)
 - `attack_output.py`, `attack_jobs.py` - the format-hijack leak attack against `/output` and `/jobs`
-- `sim_results/` - saved load-test reports for runs A to D (see section 11)

@@ -58,7 +58,7 @@ None of these was tried. The reasons are reasoning, not measurements, except whe
 - **Real traffic.** Beyond demo volume, the daily cap would need to be per user, and a warm instance (or lazy imports) would be worth paying for to remove the cold start.
 - **A latency-sensitive use.** If Redis round trips showed up in measured latency, I'd measure Upstash against a Redis in the same region before moving.
 - **Secrets or tools in the prompt.** Then the first-leak exposure matters, and every path would need buffer-and-check (ADR 0004), not just `/jobs`.
-- **A need for `/jobs` in public.** Then deploy the worker, and revisit the single-process lock behind the depth cap (ADR 0005).
+- **A need for `/jobs` in public.** Then deploy the worker, and revisit the single-process lock behind the depth cap (ADR 0005). `/jobs` also skips the per-IP limit and the daily cap today, so both would have to be added before it went public.
 - **A different proxy in front of Cloud Run.** The client-IP rule would need re-testing before trusting the rate limit.
 
 ## Consequences

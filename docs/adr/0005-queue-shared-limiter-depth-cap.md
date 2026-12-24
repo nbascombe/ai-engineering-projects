@@ -45,6 +45,7 @@ All load results are against a fake Gemini that enforces the same 5/min per mode
 
 - **No streaming on `/jobs`.** Clients poll and the answer arrives all at once.
 - **Long waits at the default cap.** At depth 50 the last job waited about 13.5 minutes, too long for chat.
+  *Update (December 2026): the default is now 10, sized with the formula under Decision, "Sizing" (run D).*
 - **Workers sit idle while waiting for a limiter slot.**
 - **The limiter is a fixed window,** so a burst can briefly allow up to about 2x the rate across a boundary. Waiting jobs race on `INCR`, so order isn't first-in-first-out.
 - **Retry has limits.** It doesn't help a daily-quota 429, and each retry re-embeds the question.
