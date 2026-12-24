@@ -1197,7 +1197,7 @@ REDIS_URL=redis://localhost:6379/1 python reset_sim.py
 REDIS_URL=redis://localhost:6379/1 python load_test.py --endpoint output --label A_no_queue --note "no queue"
 REDIS_URL=redis://localhost:6379/1 python load_test.py --endpoint jobs --label B_1worker --note "workers=1 depth=50"
 REDIS_URL=redis://localhost:6379/1 python load_test.py --endpoint jobs --label C_10workers --note "workers=10 depth=50"
-python -m rag_chatbot.check_fake_llm
+REDIS_URL=redis://localhost:6379/1 python -m rag_chatbot.check_fake_llm
 ```
 
 ### Configuration (environment variables)
