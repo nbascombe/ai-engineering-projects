@@ -1,4 +1,5 @@
-FROM python:3.13-slim
+# Google's Docker Hub mirror: same official image, without Docker Hub's pull limits in Cloud Build and CI.
+FROM mirror.gcr.io/library/python:3.13-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
